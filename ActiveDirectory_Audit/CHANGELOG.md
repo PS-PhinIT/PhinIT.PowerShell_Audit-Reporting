@@ -3,6 +3,15 @@
 Alle nennenswerten Änderungen an `ActiveDirectory_Audit.ps1` werden in dieser Datei dokumentiert.
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [0.7.1] – 30.12.2026
+
+Pull Request: [#4](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/4) – Report Builder und Security-HeatMap.
+
+### Behoben
+- **Report Builder:** Beim Hinzufügen eines Feldes erschien „Der Typ [System.Windows.ColumnDefinition] kann nicht gefunden werden“ (falscher Typname, richtig ist `System.Windows.Controls.ColumnDefinition`).
+- **Security-HeatMap:** derselbe Fehler bei Zeilen und Spalten; die Kacheln lagen dadurch übereinander. Sie sind außerdem wieder nach Punktzahl sortiert.
+- **Report Builder:** Spalten heißen jetzt `User DisplayName` statt `User.DisplayName`, weil die Tabelle Spaltennamen mit Punkt nicht anzeigen kann. Ebenso `Benutzer SAM` und `Gruppe SAM` bei Gruppenmitgliedschaften.
+
 ## [0.7.0] – 30.12.2026
 
 Pull Request: [#3](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/3) – Audit auf Sicherheit, Fehler, Performance und Report-Abdeckung.
