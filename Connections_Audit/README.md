@@ -1,7 +1,7 @@
 ﻿# Connections_Audit - Network Connections Monitor
 ## Admin Edition mit WPF GUI
 
-![Version](https://img.shields.io/badge/Version-0.1.1-blue)
+![Version](https://img.shields.io/badge/Version-0.1.2-blue)
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1%20%7C%207.x-green)
 ![OS](https://img.shields.io/badge/OS-Windows-blue)
 ![Status](https://img.shields.io/badge/Status-Active-brightgreen)
@@ -10,7 +10,7 @@
 >
 > Die Version steht nicht im Dateinamen, sondern im Skript-Header, im Fenstertitel, in der Fußzeile und in der [CHANGELOG.md](CHANGELOG.md).
 >
-> **Aktuelle Version:** 0.1.1 – 30.12.2026
+> **Aktuelle Version:** 0.1.2 – 30.12.2026
 
 ---
 

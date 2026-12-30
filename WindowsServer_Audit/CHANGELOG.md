@@ -9,6 +9,13 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Ve
 > README rekonstruiert. Das Datum stammt aus dem jeweiligen Skriptstand (Header bzw. Fußzeile); war dort keines hinterlegt, ist der
 > Zeitraum über die benachbarten datierten Stände eingegrenzt.
 
+## [0.6.1] – 30.12.2026
+
+Pull Request: [#10](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/10) – einheitliches Berichtslayout.
+
+### Geändert
+- **HTML-Berichte:** neues, in allen Tools einheitliches Layout, linksbündig über die volle Fensterbreite statt zentriert. Kopfbereich mit den Eckdaten; Spaltenköpfe bleiben beim Scrollen sichtbar, Bewertungen sind farbig markiert.
+
 ## [0.6.0] – 30.12.2026
 
 Pull Request: [#9](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/9) – Rollenerkennung und Server-Anwendungen.

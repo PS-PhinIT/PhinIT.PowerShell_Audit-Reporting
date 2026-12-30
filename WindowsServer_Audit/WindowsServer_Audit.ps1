@@ -1,7 +1,7 @@
 ﻿<#
 ================================================================================
     WindowsServer_Audit - Windows Server Audit Tool
-    Version: 0.6.0
+    Version: 0.6.1
     
     Beschreibung:
     Umfassendes Server-Audit-Tool mit moderner WPF-GUI.
@@ -16,7 +16,7 @@
 
 # Name, Version und Stand zentral – werden in Fenstertitel, Kopf-/Fußzeile, Info-Dialog und HTML-Report verwendet
 $script:AppName    = 'WindowsServer_Audit'
-$script:AppVersion = '0.6.0'
+$script:AppVersion = '0.6.1'
 $script:AppDate    = '30.12.2026'
 
 [xml]$Global:XAML = @"
@@ -2962,6 +2962,145 @@ function Get-DHCPFailover {
 # HTML EXPORT FUNCTIONS
 # ============================================================================
 
+# Gestaltung der HTML-Berichte: linksbündig über die volle Breite, breite Tabellen wachsen nach rechts (in allen Tools gleich)
+$script:ReportCss = @'
+  * { box-sizing: border-box; }
+
+  body {
+    width: max-content;
+    min-width: 100%;
+    margin: 0;
+    background: #F3F5F8;
+    color: #1F2933;
+    font-family: 'Segoe UI', Arial, sans-serif;
+    font-size: 10pt;
+    line-height: 1.45;
+    text-align: left;
+  }
+
+  header {
+    padding: 20px 24px;
+    background: #0B3A66;
+    color: #FFFFFF;
+  }
+
+  /* Kopf und Fuß bleiben beim seitlichen Scrollen breiter Tabellen links stehen */
+  header > div, footer > div {
+    position: sticky;
+    left: 24px;
+    width: fit-content;
+    max-width: calc(100vw - 64px);
+  }
+
+  .product { color: #B9D6F2; font-size: 9pt; }
+  h1 { margin: 2px 0 14px 0; font-size: 19pt; font-weight: 600; line-height: 1.2; }
+
+  .facts { display: flex; flex-wrap: wrap; gap: 8px 32px; margin: 0; }
+  .facts dt { color: #B9D6F2; font-size: 8.5pt; }
+  .facts dd { margin: 0; font-size: 11pt; font-weight: 600; }
+
+  main { padding: 20px 24px; }
+
+  table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    background: #FFFFFF;
+    border: 1px solid #D5DBE3;
+  }
+
+  th, td {
+    max-width: 420px;
+    padding: 7px 12px;
+    border-bottom: 1px solid #E4E8EE;
+    font-size: 9pt;
+    text-align: left;
+    vertical-align: top;
+    overflow-wrap: break-word;
+  }
+
+  td { white-space: pre-wrap; font-variant-numeric: tabular-nums; }
+
+  th {
+    position: sticky;
+    top: 0;
+    background: #DCE8F4;
+    color: #0B3A66;
+    border-bottom: 2px solid #0B3A66;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  tbody tr:nth-child(even) { background: #F7F9FB; }
+  tbody tr:hover { background: #E8F1FA; }
+  tbody tr:last-child td { border-bottom: 0; }
+
+  .tag {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 3px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .critical { background: #B42318; color: #FFFFFF; }
+  .high     { background: #FCD9C8; color: #7A2A0B; }
+  .medium   { background: #FFEBB0; color: #614700; }
+  .low      { background: #DCEBFA; color: #0B4A80; }
+  .ok       { background: #D5F0DD; color: #14562B; }
+  .neutral  { background: #E4E8EE; color: #3E4C59; }
+
+  h2 { margin: 24px 0 8px 0; color: #0B3A66; font-size: 13pt; font-weight: 600; }
+  main > h2:first-child { margin-top: 0; }
+  .note {
+    position: sticky;
+    left: 24px;
+    width: fit-content;
+    max-width: min(110ch, calc(100vw - 64px));
+    margin: 0 0 16px 0;
+    padding: 10px 14px;
+    background: #FFFFFF;
+    border: 1px solid #D5DBE3;
+  }
+
+  a { color: #0B5CAD; }
+  footer { padding: 0 24px 20px 24px; color: #52606D; font-size: 8.5pt; }
+
+  @media print {
+    @page { size: A4 landscape; margin: 1cm; }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body { width: 100%; background: #FFFFFF; }
+    header { padding: 12px 16px; }
+    main { padding: 12px 0; }
+    footer { padding: 0; }
+    header > div, footer > div, .note, th { position: static; max-width: none; }
+    thead { display: table-header-group; }
+    tr { page-break-inside: avoid; }
+    th, td { max-width: none; padding: 3px 5px; font-size: 7pt; overflow-wrap: anywhere; }
+    th { white-space: normal; overflow-wrap: normal; }
+  }
+'@
+
+# Tabelle für den HTML-Bericht: feste Spaltenköpfe, Bewertungen farbig. ConvertTo-Html kodiert die Zellwerte selbst
+function ConvertTo-ReportTable {
+    param([object[]]$Data)
+    $html = ($Data | ConvertTo-Html -Fragment -As Table) -join "`r`n"
+    $html = $html -replace '(<tr><th>.*?</th></tr>)', '<thead>$1</thead>'
+    $tags = [ordered]@{
+        critical = 'Critical|Kritisch|Fehler|Error|Failed'
+        high     = 'High|Hoch'
+        medium   = 'Medium|Mittel|Warning|Warnung|Prüfen|Zeitüberschreitung'
+        low      = 'Low|Niedrig|Gering'
+        ok       = 'OK|Healthy|Good|Passed|Success'
+        neutral  = 'Info|Keine Daten|Abgebrochen|Unbekannt|Unknown'
+    }
+    foreach ($tag in $tags.Keys) {
+        # Umlaute stehen in der Ausgabe kodiert (&#252;)
+        $pattern = [System.Net.WebUtility]::HtmlEncode($tags[$tag])
+        $html = $html -replace "<td>($pattern)</td>", "<td><span class=`"tag $tag`">`$1</span></td>"
+    }
+    return $html
+}
+
 # Erstellt den HTML-Report als Text. -LinkFiles gibt Dateinamen als Link aus (Übersicht des Gesamtberichts)
 function ConvertTo-AuditHtml {
     param(
@@ -2976,132 +3115,42 @@ function ConvertTo-AuditHtml {
     $encServer = [System.Net.WebUtility]::HtmlEncode($env:COMPUTERNAME)
     $encDomain = [System.Net.WebUtility]::HtmlEncode([System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().DomainName)
     
-    # HTML Header mit modernem Styling
     $htmlHeader = @"
 <!DOCTYPE html>
 <html lang="de">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>WindowsServer_Audit - $encTitle</title>
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-        body {
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: #333;
-            padding: 20px;
-        }
-        .container {
-            max-width: 1200px;
-            margin: 0 auto;
-            background: white;
-            border-radius: 8px;
-            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
-            overflow: hidden;
-        }
-        .header {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            padding: 30px;
-            text-align: center;
-        }
-        .header h1 {
-            font-size: 28px;
-            margin-bottom: 10px;
-        }
-        .header p {
-            font-size: 14px;
-            opacity: 0.9;
-        }
-        .content {
-            padding: 30px;
-        }
-        .audit-info {
-            background: #f8f9fa;
-            border-left: 4px solid #667eea;
-            padding: 15px;
-            margin-bottom: 20px;
-            border-radius: 4px;
-        }
-        .audit-info p {
-            margin: 5px 0;
-            font-size: 14px;
-            line-height: 1.6;
-        }
-        .audit-info strong {
-            color: #667eea;
-        }
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            margin-top: 20px;
-        }
-        thead {
-            background: #f3f4f6;
-        }
-        th {
-            padding: 12px;
-            text-align: left;
-            font-weight: 600;
-            color: #374151;
-            border-bottom: 2px solid #667eea;
-        }
-        td {
-            padding: 12px;
-            border-bottom: 1px solid #e5e7eb;
-        }
-        tr:nth-child(even) {
-            background: #f9fafb;
-        }
-        tr:hover {
-            background: #eff6ff;
-        }
-        .footer {
-            background: #f3f4f6;
-            padding: 20px 30px;
-            text-align: center;
-            font-size: 12px;
-            color: #6b7280;
-            border-top: 1px solid #e5e7eb;
-        }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WindowsServer_Audit - $encTitle</title>
+<style>
+$($script:ReportCss)
+</style>
 </head>
 <body>
-    <div class="container">
-        <div class="header">
-            <h1>⚙️ WindowsServer_Audit - Audit Bericht</h1>
-            <p>Windows Server Audit Tool v$($script:AppVersion)</p>
-        </div>
-        <div class="content">
-            <div class="audit-info">
-                <p><strong>Kategorie:</strong> $encCategory</p>
-                <p><strong>Prüfung:</strong> $encTitle</p>
-                <p><strong>Server:</strong> $encServer</p>
-                <p><strong>Domain:</strong> $encDomain</p>
-                <p><strong>Erstellt:</strong> $(Get-Date -Format 'dd.MM.yyyy HH:mm:ss')</p>
-                <p><strong>Ergebnisse:</strong> $($Data.Count) Einträge</p>
-            </div>
+<header><div>
+    <div class="product">WindowsServer_Audit | $encCategory</div>
+    <h1>$encTitle</h1>
+    <dl class="facts">
+        <div><dt>Server</dt><dd>$encServer</dd></div>
+        <div><dt>Domäne</dt><dd>$encDomain</dd></div>
+        <div><dt>Einträge</dt><dd>$($Data.Count)</dd></div>
+        <div><dt>Erstellt am</dt><dd>$(Get-Date -Format 'dd.MM.yyyy HH:mm:ss')</dd></div>
+        <div><dt>Erstellt mit</dt><dd>$($script:AppName) $($script:AppVersion)</dd></div>
+    </dl>
+</div></header>
+<main>
 "@
 
-    # Tabelle mit Daten konvertieren (ConvertTo-Html kodiert Zellwerte selbst)
-    $htmlTable = ($Data | ConvertTo-Html -Fragment -As Table) -join "`r`n"
+    $htmlTable = ConvertTo-ReportTable -Data $Data
     
     # HTML Footer
     $htmlFooter = @"
-        </div>
-        <div class="footer">
-            <p>$($script:AppName) v$($script:AppVersion) © PhinIT | Generiert: $(Get-Date -Format 'dd.MM.yyyy HH:mm:ss')</p>
-        </div>
-    </div>
+</main>
+<footer><div>$($script:AppName) v$($script:AppVersion) © PhinIT | <a href="https://www.phinit.de">www.phinit.de</a></div></footer>
 </body>
 </html>
 "@
-    if ($LinkFiles) { $htmlTable = $htmlTable -replace '<td>([\p{L}\p{Nd}_-]+\.(?:csv|html))</td>', '<td><a href="$1">$1</a></td>' }
+    if ($LinkFiles) { $htmlTable = $htmlTable -replace '<td>((?:[\p{L}\p{Nd}_-]|&#\d+;)+\.(?:csv|html))</td>', '<td><a href="$1">$1</a></td>' }
     return ($htmlHeader + "`r`n" + $htmlTable + "`r`n" + $htmlFooter)
 }
 

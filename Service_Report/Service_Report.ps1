@@ -11,7 +11,7 @@
     Der Bericht kann als HTML exportiert werden.
 
 .NOTES
-    Version: 0.0.4
+    Version: 0.0.5
     Autor:   PhinIT
     Datum:   2026-12-30
 
@@ -28,7 +28,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 # CONFIGURATION
 # ===========================
 
-$script:ToolVersion = '0.0.4'
+$script:ToolVersion = '0.0.5'
 
 # Hochprivilegierte Konten (Regex, case-insensitive)
 $script:CriticalAccountPatterns = @(
@@ -141,6 +141,124 @@ function ConvertTo-HtmlText {
     return [System.Net.WebUtility]::HtmlEncode([string]$Value)
 }
 
+# Gestaltung der HTML-Berichte: linksbündig über die volle Breite, breite Tabellen wachsen nach rechts (in allen Tools gleich)
+$script:ReportCss = @'
+  * { box-sizing: border-box; }
+
+  body {
+    width: max-content;
+    min-width: 100%;
+    margin: 0;
+    background: #F3F5F8;
+    color: #1F2933;
+    font-family: 'Segoe UI', Arial, sans-serif;
+    font-size: 10pt;
+    line-height: 1.45;
+    text-align: left;
+  }
+
+  header {
+    padding: 20px 24px;
+    background: #0B3A66;
+    color: #FFFFFF;
+  }
+
+  /* Kopf und Fuß bleiben beim seitlichen Scrollen breiter Tabellen links stehen */
+  header > div, footer > div {
+    position: sticky;
+    left: 24px;
+    width: fit-content;
+    max-width: calc(100vw - 64px);
+  }
+
+  .product { color: #B9D6F2; font-size: 9pt; }
+  h1 { margin: 2px 0 14px 0; font-size: 19pt; font-weight: 600; line-height: 1.2; }
+
+  .facts { display: flex; flex-wrap: wrap; gap: 8px 32px; margin: 0; }
+  .facts dt { color: #B9D6F2; font-size: 8.5pt; }
+  .facts dd { margin: 0; font-size: 11pt; font-weight: 600; }
+
+  main { padding: 20px 24px; }
+
+  table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    background: #FFFFFF;
+    border: 1px solid #D5DBE3;
+  }
+
+  th, td {
+    max-width: 420px;
+    padding: 7px 12px;
+    border-bottom: 1px solid #E4E8EE;
+    font-size: 9pt;
+    text-align: left;
+    vertical-align: top;
+    overflow-wrap: break-word;
+  }
+
+  td { white-space: pre-wrap; font-variant-numeric: tabular-nums; }
+
+  th {
+    position: sticky;
+    top: 0;
+    background: #DCE8F4;
+    color: #0B3A66;
+    border-bottom: 2px solid #0B3A66;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  tbody tr:nth-child(even) { background: #F7F9FB; }
+  tbody tr:hover { background: #E8F1FA; }
+  tbody tr:last-child td { border-bottom: 0; }
+
+  .tag {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 3px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .critical { background: #B42318; color: #FFFFFF; }
+  .high     { background: #FCD9C8; color: #7A2A0B; }
+  .medium   { background: #FFEBB0; color: #614700; }
+  .low      { background: #DCEBFA; color: #0B4A80; }
+  .ok       { background: #D5F0DD; color: #14562B; }
+  .neutral  { background: #E4E8EE; color: #3E4C59; }
+
+  h2 { margin: 24px 0 8px 0; color: #0B3A66; font-size: 13pt; font-weight: 600; }
+  main > h2:first-child { margin-top: 0; }
+  .note {
+    position: sticky;
+    left: 24px;
+    width: fit-content;
+    max-width: min(110ch, calc(100vw - 64px));
+    margin: 0 0 16px 0;
+    padding: 10px 14px;
+    background: #FFFFFF;
+    border: 1px solid #D5DBE3;
+  }
+
+  a { color: #0B5CAD; }
+  footer { padding: 0 24px 20px 24px; color: #52606D; font-size: 8.5pt; }
+
+  @media print {
+    @page { size: A4 landscape; margin: 1cm; }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body { width: 100%; background: #FFFFFF; }
+    header { padding: 12px 16px; }
+    main { padding: 12px 0; }
+    footer { padding: 0; }
+    header > div, footer > div, .note, th { position: static; max-width: none; }
+    thead { display: table-header-group; }
+    tr { page-break-inside: avoid; }
+    th, td { max-width: none; padding: 3px 5px; font-size: 7pt; overflow-wrap: anywhere; }
+    th { white-space: normal; overflow-wrap: normal; }
+  }
+'@
+
 function Export-HTMLReport {
     param([object[]]$Services, [string]$Path)
 
@@ -153,63 +271,33 @@ function Export-HTMLReport {
 <!DOCTYPE html>
 <html lang="de">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Windows Services Security Report</title>
-    <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        body { font-family: 'Segoe UI', Arial, sans-serif; background: #f5f5f5; color: #333; }
-        .container { max-width: 1400px; margin: 0 auto; background: white; padding: 30px; box-shadow: 0 0 20px rgba(0,0,0,0.1); }
-        .header { border-bottom: 3px solid #007bff; padding-bottom: 20px; margin-bottom: 30px; }
-        .header h1 { color: #007bff; margin-bottom: 5px; }
-        .info { background: #e7f3ff; padding: 15px; border-radius: 4px; margin-bottom: 30px; border-left: 4px solid #007bff; }
-        .summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; margin-bottom: 30px; }
-        .summary-box { padding: 20px; border-radius: 6px; text-align: center; border-left: 4px solid; }
-        .critical-box { background: #ffe6e6; border-left-color: #dc3545; color: #721c24; }
-        .warning-box { background: #fff3cd; border-left-color: #ffc107; color: #856404; }
-        .normal-box { background: #d4edda; border-left-color: #28a745; color: #155724; }
-        .unknown-box { background: #e2e3e5; border-left-color: #6c757d; color: #383d41; }
-        .summary-box .number { font-size: 36px; font-weight: bold; margin: 10px 0; }
-        table { width: 100%; border-collapse: collapse; margin-top: 20px; }
-        thead { background: #007bff; color: white; }
-        th { padding: 15px; text-align: left; font-weight: 600; }
-        td { padding: 12px 15px; border-bottom: 1px solid #ddd; }
-        tbody tr:hover { background: #f9f9f9; }
-        .critical-row { background: #ffe6e6; font-weight: 600; }
-        .warning-row { background: #fff3cd; }
-        .footer { margin-top: 30px; padding-top: 20px; border-top: 1px solid #ddd; text-align: center; color: #666; font-size: 12px; }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Windows Services Security Report</title>
+<style>
+$($script:ReportCss)
+</style>
 </head>
 <body>
-    <div class="container">
-        <div class="header">
-            <h1>Windows Services Security Report</h1>
-            <p>System: $computer | Generiert: $(Get-Date -Format 'dd.MM.yyyy HH:mm:ss')</p>
-        </div>
-        <div class="info">
-            <strong>Information:</strong> Dieser Report zeigt alle installierten Services und hebt kritische Konten hervor.
+<header><div>
+    <div class="product">Service_Report</div>
+    <h1>Windows Services Security Report</h1>
+    <dl class="facts">
+        <div><dt>System</dt><dd>$computer</dd></div>
+        <div><dt>Benutzer</dt><dd>$user</dd></div>
+        <div><dt>Dienste</dt><dd>$(@($Services).Count)</dd></div>
+        <div><dt>Kritisch</dt><dd>$($stats['Critical'])</dd></div>
+        <div><dt>Warnung</dt><dd>$($stats['Warning'])</dd></div>
+        <div><dt>Normal</dt><dd>$($stats['Normal'])</dd></div>
+        <div><dt>Unbekannt</dt><dd>$($stats['Unknown'])</dd></div>
+        <div><dt>Erstellt am</dt><dd>$(Get-Date -Format 'dd.MM.yyyy HH:mm:ss')</dd></div>
+    </dl>
+</div></header>
+<main>
+        <div class="note">
+            Dieser Report zeigt alle installierten Services und hebt kritische Konten hervor.
             Kritisch = LocalSystem/Administrator-Konten, Warnung = benutzerdefinierte Dienstkonten oder Dienstpfade ohne Anführungszeichen, Normal = eingeschränkte Built-in-/virtuelle Konten.
         </div>
-        <h2>Zusammenfassung</h2>
-        <div class="summary">
-            <div class="summary-box critical-box">
-                <div>Kritisch</div>
-                <div class="number">$($stats['Critical'])</div>
-            </div>
-            <div class="summary-box warning-box">
-                <div>Warnung</div>
-                <div class="number">$($stats['Warning'])</div>
-            </div>
-            <div class="summary-box normal-box">
-                <div>Normal</div>
-                <div class="number">$($stats['Normal'])</div>
-            </div>
-            <div class="summary-box unknown-box">
-                <div>Unbekannt</div>
-                <div class="number">$($stats['Unknown'])</div>
-            </div>
-        </div>
-        <h2>Services</h2>
         <table>
             <thead>
                 <tr>
@@ -228,16 +316,16 @@ function Export-HTMLReport {
 "@)
 
     foreach ($service in ($Services | Sort-Object { Get-RiskSortOrder $_.RiskLevel }, Name)) {
-        $rowClass = "$(([string]$service.RiskLevel).ToLower())-row"
+        $tag = switch ($service.RiskLevel) { 'Critical' { 'critical' } 'Warning' { 'medium' } 'Normal' { 'ok' } default { 'neutral' } }
         [void]$sb.Append(@"
-                <tr class="$rowClass">
+                <tr>
                     <td>$(ConvertTo-HtmlText $service.Name)</td>
                     <td>$(ConvertTo-HtmlText $service.DisplayName)</td>
                     <td>$(ConvertTo-HtmlText $service.State)</td>
                     <td>$(ConvertTo-HtmlText $service.StartMode)</td>
                     <td>$(ConvertTo-HtmlText $service.ServiceAccount)</td>
                     <td>$(ConvertTo-HtmlText $service.PathName)</td>
-                    <td>$(ConvertTo-HtmlText $service.RiskLevel)</td>
+                    <td><span class="tag $tag">$(ConvertTo-HtmlText $service.RiskLevel)</span></td>
                     <td>$(ConvertTo-HtmlText $service.Note)</td>
                 </tr>
 
@@ -247,11 +335,8 @@ function Export-HTMLReport {
     [void]$sb.Append(@"
             </tbody>
         </table>
-        <div class="footer">
-            <p>Bericht erstellt mit Service_Report V$($script:ToolVersion)</p>
-            <p>System: $computer | Benutzer: $user</p>
-        </div>
-    </div>
+</main>
+<footer><div>Bericht erstellt mit Service_Report V$($script:ToolVersion)</div></footer>
 </body>
 </html>
 "@)

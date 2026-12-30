@@ -5,21 +5,22 @@ Repository-weite Änderungen. Modulspezifische Änderungen stehen in der jeweili
 | Modul | Aktuelle Version | Changelog |
 |-------|------------------|-----------|
 | ActiveDirectory_Audit | 0.7.5 | [ActiveDirectory_Audit/CHANGELOG.md](ActiveDirectory_Audit/CHANGELOG.md) |
-| WindowsServer_Audit (WindowsServer_Audit) | 0.6.0 | [WindowsServer_Audit/CHANGELOG.md](WindowsServer_Audit/CHANGELOG.md) |
-| Application_Audit | 0.1.1 | [Application_Audit/CHANGELOG.md](Application_Audit/CHANGELOG.md) |
-| Connections_Audit | 0.1.1 | [Connections_Audit/CHANGELOG.md](Connections_Audit/CHANGELOG.md) |
-| Service_Report | 0.0.4 | [Service_Report/CHANGELOG.md](Service_Report/CHANGELOG.md) |
+| WindowsServer_Audit (WindowsServer_Audit) | 0.6.1 | [WindowsServer_Audit/CHANGELOG.md](WindowsServer_Audit/CHANGELOG.md) |
+| Application_Audit | 0.1.2 | [Application_Audit/CHANGELOG.md](Application_Audit/CHANGELOG.md) |
+| Connections_Audit | 0.1.2 | [Connections_Audit/CHANGELOG.md](Connections_Audit/CHANGELOG.md) |
+| Service_Report | 0.0.5 | [Service_Report/CHANGELOG.md](Service_Report/CHANGELOG.md) |
 
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). Repository-Einträge sind nach Datum und Pull Request benannt.
 Grundlage sind die [Pull Requests](https://github.com/PS-PhinIT/PhinIT.PowerShell_Auditing-Reporting/pulls?q=is%3Apr) des Repositorys; der Stand vor dem ersten Pull Request (Erstimport) wurde aus der Git-Historie rekonstruiert.
 
-## 2026-12-30 – Pull Request [#10](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/10): Stabiler Gesamtbericht (ActiveDirectory_Audit)
+## 2026-12-30 – Pull Request [#10](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/10): Stabiler Gesamtbericht (ActiveDirectory_Audit) und neues Berichtslayout (alle Module)
 
 ### Behoben
 - **ActiveDirectory_Audit 0.7.5:** Der Gesamtbericht läuft in einem eigenen Prozess; hängende oder abstürzende Berichte beenden weder den Lauf noch das Tool. Ein Klick ins PowerShell-Fenster hält das Tool nicht mehr an.
 
 ### Geändert
 - **ActiveDirectory_Audit 0.7.5:** HTML-Berichte mit neuem Layout, linksbündig über die volle Breite; Portprüfungen mit Zeitlimit.
+- **WindowsServer_Audit 0.6.1, Application_Audit 0.1.2, Connections_Audit 0.1.2, Service_Report 0.0.5:** gleiches Layout der HTML-Berichte.
 
 ## 2026-12-30 – Pull Request [#9](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/9): Berichtsauswahl (ActiveDirectory_Audit) und Rollenerkennung (WindowsServer_Audit)
 

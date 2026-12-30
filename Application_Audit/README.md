@@ -1,6 +1,6 @@
 # 🔍 Client Audit Tool
 
-[![Version](https://img.shields.io/badge/version-0.1.1-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.1.2-blue.svg)](CHANGELOG.md)
 [![PowerShell](https://img.shields.io/badge/PowerShell-5.1+-blue.svg)](https://github.com/PowerShell/PowerShell)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](../LICENSE)
 
@@ -10,7 +10,7 @@
 >
 > Die Version steht nicht im Dateinamen, sondern im Skript-Header, im Fenstertitel und in der [CHANGELOG.md](CHANGELOG.md).
 >
-> **Aktuelle Version:** 0.1.1 – 30.12.2026
+> **Aktuelle Version:** 0.1.2 – 30.12.2026
 
 ---
 
@@ -126,7 +126,7 @@ Einheitliches PhinIT-Design (Vorlage: ActiveDirectory_Audit):
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
-│ Application_Audit v0.1.1                [Categories][Total Results] [Help][About]│
+│ Application_Audit v0.1.2                [Categories][Total Results] [Help][About]│
 ├───────────────────────┬──────────────────────────────────────────────────┤
 │ 📊 Client Audit       │ Audit Results   Ansicht: [Kategorie ▼]           │
 │ ▼ 🖥️ System           │          [Export] [Gesamtbericht] [Clear Results]│
