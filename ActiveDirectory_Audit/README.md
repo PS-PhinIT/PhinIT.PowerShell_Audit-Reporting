@@ -1,6 +1,6 @@
 # ActiveDirectory_Audit
 
-![Version](https://img.shields.io/badge/Version-0.7.5-blue?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-0.7.6-blue?style=for-the-badge)
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1-blue?style=for-the-badge&logo=powershell)
 
 > Skript / Script: [`ActiveDirectory_Audit.ps1`](ActiveDirectory_Audit.ps1) · Änderungen / Changes: [CHANGELOG.md](CHANGELOG.md) · Security-Wiki: [WIKISITE.md](WIKISITE.md) · Lizenz / License: [LICENSE](../LICENSE)
@@ -44,7 +44,7 @@
 
 ## 🆕 Latest Version
 
-**Current Version**: v0.7.5 (`ActiveDirectory_Audit.ps1`) – 30.12.2026
+**Current Version**: v0.7.6 (`ActiveDirectory_Audit.ps1`) – 30.12.2026
 
 > ActiveDirectory_Audit is the **design template** for all PhinIT tools: dark header with counters and Help/About, sidebar with expandable sections, white result card, dark footer with version, status indicator and © PhinIT link.
 
@@ -137,6 +137,11 @@ All former placeholder buttons now run real reports (event log queries are limit
 ## 📈 Version History
 
 > Detailed changes: [CHANGELOG.md](CHANGELOG.md)
+
+### v0.7.6
+- Ratings corrected in many reports: disabled accounts, circular and empty groups, password policy values of 0, escalation paths
+- Audit policy report works on domain controllers in any language
+- Faster full report: each GPO is loaded only once
 
 ### v0.7.5
 - Full report runs in its own process: a hanging or crashing report no longer stops the run or closes the tool; time limit per report
@@ -311,7 +316,7 @@ Contributions are welcome! Please feel free to submit a Pull Request.
 
 ## 🆕 Neueste Version
 
-**Aktuelle Version**: v0.7.5 (`ActiveDirectory_Audit.ps1`) – 30.12.2026
+**Aktuelle Version**: v0.7.6 (`ActiveDirectory_Audit.ps1`) – 30.12.2026
 
 > ActiveDirectory_Audit ist die **Design-Vorlage** für alle PhinIT-Tools: dunkle Kopfzeile mit Zählern und Help/About, Sidebar mit aufklappbaren Bereichen, weiße Ergebnis-Karte, dunkle Fußzeile mit Version, Statusanzeige und © PhinIT-Link.
 
@@ -405,6 +410,11 @@ Alle bisherigen Platzhalter-Buttons liefern jetzt echte Reports (Eventlog-Abfrag
 ## 📈 Versionshistorie
 
 > Detaillierte Änderungen: [CHANGELOG.md](CHANGELOG.md)
+
+### v0.7.6
+- Bewertungen in vielen Berichten korrigiert: deaktivierte Konten, zirkuläre und leere Gruppen, Kennwortrichtlinien mit Wert 0, Eskalationspfade
+- Bericht zur Überwachungsrichtlinie funktioniert auf Domänencontrollern in jeder Sprache
+- Schnellerer Gesamtbericht: Jede GPO wird nur einmal geladen
 
 ### v0.7.5
 - Gesamtbericht läuft in einem eigenen Prozess: hängende oder abstürzende Berichte stoppen weder den Lauf noch das Tool; Zeitlimit je Bericht

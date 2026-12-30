@@ -1,7 +1,7 @@
 ﻿<#
 ================================================================================
     WindowsServer_Audit - Windows Server Audit Tool
-    Version: 0.6.1
+    Version: 0.6.2
     
     Beschreibung:
     Umfassendes Server-Audit-Tool mit moderner WPF-GUI.
@@ -16,7 +16,7 @@
 
 # Name, Version und Stand zentral – werden in Fenstertitel, Kopf-/Fußzeile, Info-Dialog und HTML-Report verwendet
 $script:AppName    = 'WindowsServer_Audit'
-$script:AppVersion = '0.6.1'
+$script:AppVersion = '0.6.2'
 $script:AppDate    = '30.12.2026'
 
 [xml]$Global:XAML = @"
@@ -1358,7 +1358,8 @@ function Get-NetworkAdapters {
         $adapters = Get-NetAdapter -ErrorAction Stop
         $data = [System.Collections.Generic.List[object]]::new()
         foreach ($adapter in $adapters) {
-            $speedGbps = '{0:N2}' -f ([double]$adapter.Speed / 1000000000)
+            # Getrennte Adapter melden 0 oder einen Platzhalter statt einer Geschwindigkeit
+            $speedGbps = if ([string]$adapter.Status -eq 'Up') { '{0:N2}' -f ([double]$adapter.Speed / 1000000000) } else { '-' }
             $data.Add([ordered]@{
                 "Name" = $adapter.Name
                 "Status" = $adapter.Status
@@ -1643,13 +1644,20 @@ function Get-SecurityEvents {
 
 function Get-FailedLogons {
     try {
-        $events = @(Get-AuditWinEvent -FilterHashtable @{LogName='Security'; ID=4625} -MaxEvents 500)
+        # Domänencontroller protokollieren Fehlversuche an anderen Systemen als 4771 (Kerberos) und 4776 (NTLM).
+        # 4776 entsteht auch bei Erfolg, deshalb der Filter auf das Schlüsselwort "Überwachung gescheitert".
+        $filter = @{LogName='Security'; ID=4625}
+        if ((Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).ProductType -eq 2) {
+            $filter = @{LogName='Security'; ID=4625, 4771, 4776; Keywords=4503599627370496}
+        }
+        $events = @(Get-AuditWinEvent -FilterHashtable $filter -MaxEvents 500)
         if ($events.Count -eq 0) {
             return @([PSCustomObject]@{"Information" = "Keine fehlgeschlagenen Anmeldungen gefunden"})
         }
         $reasons = @{
             '0xc0000064' = 'Benutzer unbekannt'; '0xc000006a' = 'Falsches Kennwort'; '0xc0000234' = 'Konto gesperrt'; '0xc0000072' = 'Konto deaktiviert'
             '0xc0000071' = 'Kennwort abgelaufen'; '0xc0000193' = 'Konto abgelaufen'; '0xc000006f' = 'Außerhalb der Anmeldezeiten'; '0xc0000070' = 'Arbeitsstation nicht erlaubt'
+            '0x6' = 'Benutzer unbekannt'; '0x12' = 'Konto deaktiviert, gesperrt oder abgelaufen'; '0x17' = 'Kennwort abgelaufen'; '0x18' = 'Falsches Kennwort'; '0x25' = 'Zeitabweichung zum DC'
             '0xc000015b' = 'Anmeldetyp nicht erlaubt'; '0xc0000224' = 'Kennwortänderung erforderlich'; '0xc0000133' = 'Zeitabweichung zum DC'
         }
         return $events | ForEach-Object {
@@ -1657,12 +1665,13 @@ function Get-FailedLogons {
             $code = if ($d['SubStatus'] -and $d['SubStatus'] -ne '0x0') { $d['SubStatus'].ToLower() } else { "$($d['Status'])".ToLower() }
             [PSCustomObject]@{
                 "Zeit" = $_.TimeCreated
+                "Ereignis" = $_.Id
                 "Benutzer" = "$($d['TargetDomainName'])\$($d['TargetUserName'])".Trim('\')
-                "Quell-IP" = $d['IpAddress']
-                "Arbeitsstation" = $d['WorkstationName']
+                "Quell-IP" = "$($d['IpAddress'])" -replace '^::ffff:', ''
+                "Arbeitsstation" = if ($d['WorkstationName']) { $d['WorkstationName'] } else { $d['Workstation'] }
                 "Anmeldetyp" = $d['LogonType']
                 "Grund" = if ($reasons.ContainsKey($code)) { $reasons[$code] } else { $code }
-                "Protokoll" = $d['AuthenticationPackageName']
+                "Protokoll" = switch ($_.Id) { 4771 { 'Kerberos' } 4776 { 'NTLM' } default { $d['AuthenticationPackageName'] } }
                 "Prozess" = $d['ProcessName']
             }
         }
@@ -1921,7 +1930,11 @@ function Get-ADTrusts {
                 "Type" = [string]$_.TrustType
                 "Gesamtstruktur" = $_.ForestTransitive
                 "Selektive Authentifizierung" = $_.SelectiveAuthentication
-                "SID-Filterung" = $_.SIDFilteringQuarantined
+                # Bei Gesamtstruktur-Vertrauensstellungen filtert Windows immer; SIDFilteringQuarantined ist dort trotzdem False.
+                # SIDFilteringForestAware (TREAT_AS_EXTERNAL) lockert die Filterung zugunsten des SID-Verlaufs.
+                "SID-Filterung" = if ($_.IntraForest) { "Nicht erforderlich (gleiche Gesamtstruktur)" } elseif ($_.ForestTransitive) {
+                    if ($_.SIDFilteringForestAware) { "Gelockert (SID-Verlauf erlaubt)" } else { "Aktiv (Standard)" }
+                } elseif ($_.SIDFilteringQuarantined) { "Aktiv" } else { "Deaktiviert" }
             }
         }
     } catch {
@@ -1942,10 +1955,16 @@ function Get-DNSConfiguration {
         if ($null -ne $dnsSettings) {
             # Logging-Einstellungen stehen nicht in DnsServerSetting, sondern in Get-DnsServerDiagnostics
             $dnsDiag = Get-DnsServerDiagnostics -ErrorAction SilentlyContinue
+            $dnsRecursion = Get-DnsServerRecursion -ErrorAction SilentlyContinue
+            $dnsCache = Get-DnsServerCache -ErrorAction SilentlyContinue
+            $dnsForwarder = Get-DnsServerForwarder -ErrorAction SilentlyContinue -WarningAction SilentlyContinue
             $data = @(
                 [ordered]@{"Setting" = "Listen Addresses"; "Value" = ($dnsSettings.ListeningIPAddress -join ", ")},
                 [ordered]@{"Setting" = "Round Robin"; "Value" = if($dnsSettings.RoundRobin) {"Ja"} else {"Nein"}},
                 [ordered]@{"Setting" = "DNSSEC Enabled"; "Value" = if($dnsSettings.EnableDnsSec) {"Ja"} else {"Nein"}},
+                [ordered]@{"Setting" = "Recursion"; "Value" = if($null -eq $dnsRecursion) {"Nicht ermittelbar"} elseif($dnsRecursion.Enable) {"Ja"} else {"Nein"}},
+                [ordered]@{"Setting" = "Cache Max TTL"; "Value" = [string]$dnsCache.MaxTtl},
+                [ordered]@{"Setting" = "Forwarders"; "Value" = (@($dnsForwarder.IPAddress | Where-Object { $_ }) -join ", ")},
                 [ordered]@{"Setting" = "Log Queries"; "Value" = if($dnsDiag.Queries) {"Ja"} else {"Nein"}},
                 [ordered]@{"Setting" = "Write to Log"; "Value" = if($dnsDiag.EnableLoggingToFile) {"Ja"} else {"Nein"}}
             )
@@ -2192,7 +2211,14 @@ function Get-PrintServers {
 function Get-PrinterDrivers {
     try {
         $drivers = Get-PrinterDriver -ErrorAction Stop | Select-Object Name, Manufacturer, DriverVersion
-        return $drivers | ForEach-Object { [PSCustomObject]@{"Name" = $_.Name; "Vendor" = $_.Manufacturer; "Version" = $_.DriverVersion} }
+        return $drivers | ForEach-Object {
+            # DriverVersion ist eine 64-Bit-Zahl mit vier 16-Bit-Teilen (Hauptversion bis Revision)
+            $number = [uint64]0
+            $version = if ([uint64]::TryParse([string]$_.DriverVersion, [ref]$number) -and $number -gt 0) {
+                @(foreach ($shift in 48, 32, 16, 0) { ($number -shr $shift) -band 0xFFFF }) -join '.'
+            } else { [string]$_.DriverVersion }
+            [PSCustomObject]@{"Name" = $_.Name; "Vendor" = $_.Manufacturer; "Version" = $version}
+        }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
     }
@@ -2358,7 +2384,7 @@ function Get-NASClients {
 function Get-KMSConfiguration {
     try {
         $kms = Get-CimInstance -ClassName SoftwareLicensingService -ErrorAction Stop
-        return @([PSCustomObject]@{"KMSHost" = $kms.IsKeyManagementServiceMachine; "Version" = $kms.Version; "VLActivationInterval" = $kms.VLActivationInterval})
+        return @([PSCustomObject]@{"KMSHost" = if ($kms.IsKeyManagementServiceMachine -eq 1) {"Ja"} else {"Nein"}; "Version" = $kms.Version; "VLActivationInterval" = $kms.VLActivationInterval})
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
     }
@@ -2473,8 +2499,15 @@ function Get-FileServerQuotas {
 
 function Get-ShadowCopies {
     try {
-        $shadows = Get-CimInstance -ClassName Win32_ShadowCopy -ErrorAction Stop | Select-Object VolumeName, InstallDate, ID
-        return $shadows | ForEach-Object { [PSCustomObject]@{"Volume" = $_.VolumeName; "Date" = $_.InstallDate; "ID" = $_.ID} }
+        $shadows = @(Get-CimInstance -ClassName Win32_ShadowCopy -ErrorAction Stop)
+        if ($shadows.Count -eq 0) { return @([PSCustomObject]@{"Information" = "Keine Schattenkopien vorhanden"}) }
+        # VolumeName ist ein Gerätepfad (\\?\Volume{GUID}\) - Laufwerksbuchstabe bzw. Bereitstellungspfad aus Win32_Volume
+        $volumes = @{}
+        foreach ($volume in @(Get-CimInstance -ClassName Win32_Volume -ErrorAction SilentlyContinue)) { $volumes[[string]$volume.DeviceID] = [string]$volume.Name }
+        return $shadows | Sort-Object InstallDate -Descending | ForEach-Object {
+            $name = [string]$_.VolumeName
+            [PSCustomObject]@{"Volume" = if ($volumes[$name]) { $volumes[$name] } else { $name }; "Date" = $_.InstallDate; "ID" = $_.ID}
+        }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
     }
@@ -2632,20 +2665,24 @@ function Get-ADPasswordPolicy {
     try {
         $policy = Get-ADDefaultDomainPasswordPolicy -ErrorAction Stop
         $data = [System.Collections.Generic.List[object]]::new()
-        $data.AddRange(@(
-            [ordered]@{"Richtlinie" = "Default Domain Policy"; "Einstellung" = "Minimale Kennwortlänge"; "Wert" = $policy.MinPasswordLength},
-            [ordered]@{"Richtlinie" = "Default Domain Policy"; "Einstellung" = "Komplexität erforderlich"; "Wert" = if ($policy.ComplexityEnabled) {"Ja"} else {"Nein"}},
-            [ordered]@{"Richtlinie" = "Default Domain Policy"; "Einstellung" = "Maximales Kennwortalter"; "Wert" = [string]$policy.MaxPasswordAge},
-            [ordered]@{"Richtlinie" = "Default Domain Policy"; "Einstellung" = "Minimales Kennwortalter"; "Wert" = [string]$policy.MinPasswordAge},
-            [ordered]@{"Richtlinie" = "Default Domain Policy"; "Einstellung" = "Kennwortchronik"; "Wert" = $policy.PasswordHistoryCount},
-            [ordered]@{"Richtlinie" = "Default Domain Policy"; "Einstellung" = "Umkehrbare Verschlüsselung"; "Wert" = if ($policy.ReversibleEncryptionEnabled) {"Ja"} else {"Nein"}},
-            [ordered]@{"Richtlinie" = "Default Domain Policy"; "Einstellung" = "Kontosperrungsschwelle"; "Wert" = $policy.LockoutThreshold},
-            [ordered]@{"Richtlinie" = "Default Domain Policy"; "Einstellung" = "Kontosperrdauer"; "Wert" = [string]$policy.LockoutDuration},
-            [ordered]@{"Richtlinie" = "Default Domain Policy"; "Einstellung" = "Zurücksetzen des Sperrzählers nach"; "Wert" = [string]$policy.LockoutObservationWindow}
-        ))
+        $add = {
+            param($Setting, $Value, $Rating)
+            $data.Add([ordered]@{"Richtlinie" = "Default Domain Policy"; "Einstellung" = $Setting; "Wert" = [string]$Value; "Bewertung" = $Rating})
+        }
+        # 0 bedeutet beim Kennwortalter "läuft nie ab", bei der Sperrdauer "bis zur Entsperrung durch einen Administrator"
+        $locks = $policy.LockoutThreshold -gt 0
+        & $add "Minimale Kennwortlänge" $policy.MinPasswordLength $(if ($policy.MinPasswordLength -lt 8) { "Risiko" } elseif ($policy.MinPasswordLength -lt 14) { "Prüfen" } else { "OK" })
+        & $add "Komplexität erforderlich" $(if ($policy.ComplexityEnabled) {"Ja"} else {"Nein"}) $(if ($policy.ComplexityEnabled) { "OK" } else { "Prüfen" })
+        & $add "Maximales Kennwortalter" $(if ($policy.MaxPasswordAge.TotalDays -eq 0) { "Läuft nie ab" } else { "$([int]$policy.MaxPasswordAge.TotalDays) Tage" }) $(if ($policy.MaxPasswordAge.TotalDays -eq 0) { "Prüfen" } else { "OK" })
+        & $add "Minimales Kennwortalter" "$([int]$policy.MinPasswordAge.TotalDays) Tage" $(if ($policy.MinPasswordAge.TotalDays -ge 1) { "OK" } else { "Prüfen" })
+        & $add "Kennwortchronik" $policy.PasswordHistoryCount $(if ($policy.PasswordHistoryCount -ge 24) { "OK" } else { "Prüfen" })
+        & $add "Umkehrbare Verschlüsselung" $(if ($policy.ReversibleEncryptionEnabled) {"Ja"} else {"Nein"}) $(if ($policy.ReversibleEncryptionEnabled) { "Risiko" } else { "OK" })
+        & $add "Kontosperrungsschwelle" $(if ($locks) { $policy.LockoutThreshold } else { "0 (keine Sperrung)" }) $(if (-not $locks) { "Risiko" } elseif ($policy.LockoutThreshold -gt 10) { "Prüfen" } else { "OK" })
+        & $add "Kontosperrdauer" $(if (-not $locks) { "Nicht wirksam" } elseif ($policy.LockoutDuration.TotalMinutes -eq 0) { "Bis zur Entsperrung durch einen Administrator" } else { "$([int]$policy.LockoutDuration.TotalMinutes) Minuten" }) "Info"
+        & $add "Zurücksetzen des Sperrzählers nach" $(if ($locks) { "$([int]$policy.LockoutObservationWindow.TotalMinutes) Minuten" } else { "Nicht wirksam" }) "Info"
         # Fein abgestimmte Kennwortrichtlinien (FGPP)
         foreach ($fgpp in @(Get-ADFineGrainedPasswordPolicy -Filter * -ErrorAction SilentlyContinue | Sort-Object Precedence)) {
-            $data.Add([ordered]@{"Richtlinie" = "FGPP: $($fgpp.Name)"; "Einstellung" = "Priorität / Min. Länge / Komplexität / Sperrschwelle"; "Wert" = "$($fgpp.Precedence) / $($fgpp.MinPasswordLength) / $($fgpp.ComplexityEnabled) / $($fgpp.LockoutThreshold)"})
+            $data.Add([ordered]@{"Richtlinie" = "FGPP: $($fgpp.Name)"; "Einstellung" = "Priorität / Min. Länge / Komplexität / Sperrschwelle"; "Wert" = "$($fgpp.Precedence) / $($fgpp.MinPasswordLength) / $($fgpp.ComplexityEnabled) / $($fgpp.LockoutThreshold)"; "Bewertung" = if ($fgpp.ReversibleEncryptionEnabled) { "Risiko" } elseif ($fgpp.MinPasswordLength -lt 14) { "Prüfen" } else { "OK" }})
         }
         return $data | ForEach-Object { [PSCustomObject]$_ }
     } catch {
@@ -2736,10 +2773,12 @@ function Get-ADDCServiceHealth {
         foreach ($dc in $dcs) {
             $states = [System.Collections.Generic.List[object]]::new()
             $reachable = $true
-            foreach ($svcName in @("NTDS", "DFSR", "DNS", "KDC")) {
+            $stopped = $false
+            foreach ($svcName in @("NTDS", "Netlogon", "KDC", "DFSR", "W32Time", "ADWS", "DNS")) {
                 try {
                     $svc = Get-Service -Name $svcName -ComputerName $dc.HostName -ErrorAction Stop
                     $states.Add("$($svcName):$($svc.Status)")
+                    if ([string]$svc.Status -ne 'Running') { $stopped = $true }
                 } catch [Microsoft.PowerShell.Commands.ServiceCommandException] {
                     # Dienst auf diesem DC nicht vorhanden (z.B. DNS nicht installiert)
                     $states.Add("$($svcName):n/a")
@@ -2752,6 +2791,7 @@ function Get-ADDCServiceHealth {
                 "DC" = $dc.Name
                 "Reachable" = if ($reachable) {"Yes"} else {"No"}
                 "Services" = if ($reachable) { $states -join ", " } else { "Unable to check" }
+                "Bewertung" = if (-not $reachable) { "Prüfen" } elseif ($stopped) { "Risiko" } else { "OK" }
             })
         }
         if ($data.Count -eq 0) {
@@ -3087,15 +3127,15 @@ function ConvertTo-ReportTable {
     $html = $html -replace '(<tr><th>.*?</th></tr>)', '<thead>$1</thead>'
     $tags = [ordered]@{
         critical = 'Critical|Kritisch|Fehler|Error|Failed'
-        high     = 'High|Hoch'
-        medium   = 'Medium|Mittel|Warning|Warnung|Prüfen|Zeitüberschreitung'
+        high     = 'High|Hoch|Risiko(?:: [^<]*)?'
+        medium   = 'Medium|Mittel|Warning|Warnung|Prüfen(?:: [^<]*)?|Zeitüberschreitung'
         low      = 'Low|Niedrig|Gering'
-        ok       = 'OK|Healthy|Good|Passed|Success'
+        ok       = 'OK(?: \([^<]*\))?|Healthy|Good|Passed|Success'
         neutral  = 'Info|Keine Daten|Abgebrochen|Unbekannt|Unknown'
     }
     foreach ($tag in $tags.Keys) {
         # Umlaute stehen in der Ausgabe kodiert (&#252;)
-        $pattern = [System.Net.WebUtility]::HtmlEncode($tags[$tag])
+        $pattern = $tags[$tag] -replace 'ü', '&#252;'
         $html = $html -replace "<td>($pattern)</td>", "<td><span class=`"tag $tag`">`$1</span></td>"
     }
     return $html
@@ -4842,8 +4882,10 @@ function Get-AuditPolicySettings {
             '0CCE923F' = 3; '0CCE9244' = 2; '0CCE9245' = 3; '0CCE9248' = 1
         }
         if ($isDC) {
-            $baseline['0CCE9236'] = 1; $baseline['0CCE923A'] = 1; $baseline['0CCE923B'] = 2
-            $baseline['0CCE923C'] = 1; $baseline['0CCE9240'] = 2; $baseline['0CCE9242'] = 3
+            $baseline['0CCE9236'] = 1; $baseline['0CCE923A'] = 1; $baseline['0CCE923B'] = 3
+            $baseline['0CCE923C'] = 1; $baseline['0CCE9242'] = 3
+            # Über die Microsoft-Baseline (nur Fehler) hinaus auch Erfolg: 4769 und 4662 sind nötig, um Kerberoasting und DCSync zu erkennen
+            $baseline['0CCE9240'] = 3
         }
         $text = @{ 0 = "Keine Überwachung"; 1 = "Erfolg"; 2 = "Fehler"; 3 = "Erfolg und Fehler" }
         # Spaltentitel sind übersetzt - deshalb Zugriff über die Position

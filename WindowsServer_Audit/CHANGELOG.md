@@ -9,6 +9,27 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Ve
 > README rekonstruiert. Das Datum stammt aus dem jeweiligen Skriptstand (Header bzw. Fußzeile); war dort keines hinterlegt, ist der
 > Zeitraum über die benachbarten datierten Stände eingegrenzt.
 
+## [0.6.2] – 30.12.2026
+
+Pull Request: [#11](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/11) – sechste Audit-Runde.
+
+### Hinzugefügt
+- **Failed Logons:** Auf Domänencontrollern werden auch Kerberos- (4771) und NTLM-Fehlversuche (4776) an anderen Systemen ausgewertet; neue Spalte „Ereignis“.
+- **DC Service Health:** Netlogon, W32Time und ADWS sowie eine Bewertung.
+- **AD Password Policy:** Bewertung je Einstellung.
+- **DNS Configuration:** Rekursion, Weiterleitungen und Cache-Laufzeit.
+
+### Behoben
+- **AD Trusts:** Die SID-Filterung von Gesamtstruktur-Vertrauensstellungen wurde als inaktiv angezeigt, obwohl sie dort standardmäßig wirkt.
+- **AD Password Policy:** 0 beim Höchstalter und bei der Sperrdauer wird richtig erklärt („Läuft nie ab“, „Bis zur Entsperrung durch einen Administrator“).
+- **Shadow Copies:** Laufwerksbuchstabe statt interner Volume-Kennung.
+- **Printer Drivers:** lesbare Treiberversion (z. B. 10.0.19041.1).
+- **Network Adapters:** keine Geschwindigkeit bei getrennten Adaptern.
+- **HTML-Berichte:** „Risiko“ und Bewertungen mit Zusatz sind jetzt farbig markiert.
+
+### Geändert
+- **Audit Policy:** Auf Domänencontrollern wird bei Verzeichniszugriff und Kerberos-Diensttickets auch „Erfolg“ empfohlen; nur so lassen sich DCSync und Kerberoasting erkennen.
+
 ## [0.6.1] – 30.12.2026
 
 Pull Request: [#10](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/10) – einheitliches Berichtslayout.

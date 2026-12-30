@@ -170,6 +170,23 @@ Prüfung auf Sicherheit, Fehler, Lücken und Performance sowie auf fehlende und 
 
 **Prüfergebnis:** 0 Parserfehler, PSScriptAnalyzer ohne Fehler der Stufe „Error“. Die wichtigsten Korrekturen und der Ablauf des Gesamtberichts wurden mit simulierten Daten unter PowerShell 7 getestet. **Nicht geprüft:** Oberfläche unter Windows sowie Abfragen gegen eine echte Domäne.
 
+## Sechste Audit-Runde (30.12.2026)
+
+| Modul | Bereich | Befund | Status |
+|-------|---------|--------|--------|
+| ActiveDirectory_Audit | Funktionen | Wirksame Überwachungsrichtlinie auf deutschsprachigen Domänencontrollern nicht gelesen | ✅ Behoben (0.7.6) |
+| ActiveDirectory_Audit | Bewertung | Deaktivierte Konten als „Critical“ oder „High“ eingestuft; sie verfälschten Dashboard, Abteilungsberichte und Heatmap | ✅ Behoben (0.7.6) |
+| ActiveDirectory_Audit | Bewertung | Zirkuläre und leere Gruppen, verwaiste GPO-Ordner und Eskalationspfade zu häufig gemeldet | ✅ Behoben (0.7.6) |
+| ActiveDirectory_Audit | Anzeige | Kennwortalter 0 als „0 Tage“, nie angemeldete Konten mit 999 Tagen, uneinheitliche Datumsformate | ✅ Behoben (0.7.6) |
+| ActiveDirectory_Audit | Sicherheit | Empfehlung, deaktivierte Dienstkonten zu löschen, galt auch für krbtgt | ✅ Behoben (0.7.6) |
+| ActiveDirectory_Audit | Performance | GPO-Berichte in sechs Reports mehrfach geladen; Erreichbarkeit der DCs mehrfach geprüft | ✅ Behoben (0.7.6) |
+| WindowsServer_Audit | Sicherheit | Fehlversuche per Kerberos und NTLM an anderen Systemen fehlten auf Domänencontrollern | ✅ Behoben (0.6.2) |
+| WindowsServer_Audit | Funktionen | SID-Filterung bei Gesamtstruktur-Vertrauensstellungen falsch angezeigt | ✅ Behoben (0.6.2) |
+| WindowsServer_Audit | Anzeige | Schattenkopien, Druckertreiber und Netzwerkadapter mit Rohwerten; „Risiko“ nicht farbig markiert | ✅ Behoben (0.6.2) |
+| WindowsServer_Audit | Verweise | 126 Schaltflächen und ihre Funktionen abgeglichen | – (keine Befunde) |
+
+**Prüfergebnis:** 0 Parserfehler, keine neuen Warnungen im PSScriptAnalyzer, keine Befunde zu Verweisen und Variablen, Syntax kompatibel zu PowerShell 5.1. 39 AD-Berichte und die geänderten Windows-Server-Berichte liefen mit simulierten Daten unter PowerShell 7. **Nicht geprüft:** Oberfläche unter Windows sowie Abfragen gegen eine echte Domäne oder einen echten Server.
+
 ---
 
 ## Empfehlungen
