@@ -12,6 +12,8 @@ Pull Request: [#10](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporti
 - **Gesamtbericht:** Das PowerShell-Fenster nennt jeden Bericht mit Nummer, Status und Dauer.
 
 ### Geändert
+- **HTML-Berichte:** neues Layout, linksbündig über die volle Fensterbreite statt zentriert auf A4-Breite. Kopfbereich mit Domäne, Anzahl der Einträge und Erstellungszeit; Spaltenköpfe bleiben beim Scrollen sichtbar, Risiko- und Statuswerte sind farbig markiert, Zeilenumbrüche (z. B. Gruppenbäume) bleiben erhalten.
+- **AD Health / Replikation:** Portprüfungen brechen nach 15 Sekunden ab (Obergrenze 120); der Bericht nennt den Grund.
 - **Gesamtbericht:** Die Berichte laufen in einem eigenen, unsichtbaren PowerShell-Prozess. Das Fenster bleibt bedienbar und zeigt den laufenden Bericht samt Dauer; Abbrechen wirkt sofort und fragt vorher nach.
 
 ### Behoben

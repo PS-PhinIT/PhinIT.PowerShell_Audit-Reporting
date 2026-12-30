@@ -18,6 +18,9 @@ Grundlage sind die [Pull Requests](https://github.com/PS-PhinIT/PhinIT.PowerShel
 ### Behoben
 - **ActiveDirectory_Audit 0.7.5:** Der Gesamtbericht läuft in einem eigenen Prozess; hängende oder abstürzende Berichte beenden weder den Lauf noch das Tool. Ein Klick ins PowerShell-Fenster hält das Tool nicht mehr an.
 
+### Geändert
+- **ActiveDirectory_Audit 0.7.5:** HTML-Berichte mit neuem Layout, linksbündig über die volle Breite; Portprüfungen mit Zeitlimit.
+
 ## 2026-12-30 – Pull Request [#9](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/9): Berichtsauswahl (ActiveDirectory_Audit) und Rollenerkennung (WindowsServer_Audit)
 
 ### Hinzugefügt

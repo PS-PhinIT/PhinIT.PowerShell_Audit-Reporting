@@ -1868,6 +1868,27 @@ Function Get-ADServiceAccountMatch {
     if (@($Account.ServicePrincipalName | Where-Object { $_ }).Count -gt 0) { "Has $(@($Account.ServicePrincipalName).Count) Service Principal Names" }
 }
 
+# Portprüfung mit Zeitlimit; Test-NetConnection selbst kennt keines. Success = Port erreichbar,
+# Reason nennt sonst, ob das Zeitlimit abgelaufen ist oder die Verbindung abgelehnt wurde.
+Function Test-ADTcpPort {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory=$true)][string]$ComputerName,
+        [Parameter(Mandatory=$true)][int]$Port,
+        [ValidateRange(1, 120)][int]$TimeoutSeconds = 15
+    )
+    $client = New-Object System.Net.Sockets.TcpClient
+    try {
+        # Umfasst auch die Namensauflösung
+        if ($client.ConnectAsync($ComputerName, $Port).Wait($TimeoutSeconds * 1000)) { return [PSCustomObject]@{ Success = $true; Reason = '' } }
+        return [PSCustomObject]@{ Success = $false; Reason = "timeout after $TimeoutSeconds s" }
+    } catch {
+        return [PSCustomObject]@{ Success = $false; Reason = $_.Exception.GetBaseException().Message }
+    } finally {
+        $client.Close()
+    }
+}
+
 # Objektname aus einem DN (berücksichtigt maskierte Kommas) - erspart eine AD-Abfrage je Verwalter/Gruppe
 Function Get-ADNameFromDN {
     [CmdletBinding()]
@@ -5410,24 +5431,24 @@ Function Get-DomainControllerStatus {
                 })
 
                 # LDAP Service Check
-                $ldapTest = Test-NetConnection -ComputerName $DC.HostName -Port 389 -InformationLevel Quiet -WarningAction SilentlyContinue -ErrorAction SilentlyContinue
+                $ldapTest = Test-ADTcpPort -ComputerName $DC.HostName -Port 389
                 $ADHealthReport.Add([PSCustomObject]@{
                     Category = "Domain Controllers"
                     Parameter = "LDAP Service"
                     Value = "$($DC.Name):389"
-                    Status = if ($ldapTest) { "OK" } else { "Critical" }
-                    Details = if ($ldapTest) { "LDAP service available" } else { "LDAP service unavailable" }
+                    Status = if ($ldapTest.Success) { "OK" } else { "Critical" }
+                    Details = if ($ldapTest.Success) { "LDAP service available" } else { "LDAP service unavailable ($($ldapTest.Reason))" }
                 })
 
                 # Global Catalog Check
                 if ($DC.IsGlobalCatalog) {
-                    $gcTest = Test-NetConnection -ComputerName $DC.HostName -Port 3268 -InformationLevel Quiet -WarningAction SilentlyContinue -ErrorAction SilentlyContinue
+                    $gcTest = Test-ADTcpPort -ComputerName $DC.HostName -Port 3268
                     $ADHealthReport.Add([PSCustomObject]@{
                         Category = "Domain Controllers"
                         Parameter = "Global Catalog"
                         Value = "$($DC.Name):3268"
-                        Status = if ($gcTest) { "OK" } else { "Warning" }
-                        Details = if ($gcTest) { "Global Catalog service available" } else { "Global Catalog service unavailable" }
+                        Status = if ($gcTest.Success) { "OK" } else { "Warning" }
+                        Details = if ($gcTest.Success) { "Global Catalog service available" } else { "Global Catalog service unavailable ($($gcTest.Reason))" }
                     })
                 }
             }
@@ -5761,21 +5782,21 @@ Function Get-ReplicationStatus {
         # Der Test läuft immer vom ausführenden Computer aus - je DC genügt daher ein Test
         foreach ($TargetDC in $DomainControllers) {
             try {
-                $ldapTest = Test-NetConnection -ComputerName $TargetDC.HostName -Port 389 -InformationLevel Quiet -WarningAction SilentlyContinue -ErrorAction SilentlyContinue
-                $rpcTest = Test-NetConnection -ComputerName $TargetDC.HostName -Port 135 -InformationLevel Quiet -WarningAction SilentlyContinue -ErrorAction SilentlyContinue
+                $ldapTest = Test-ADTcpPort -ComputerName $TargetDC.HostName -Port 389
+                $rpcTest = Test-ADTcpPort -ComputerName $TargetDC.HostName -Port 135
 
                 $connectionStatus = "OK"
                 $connectionDetails = "LDAP: OK, RPC: OK"
                 
-                if (-not $ldapTest -and -not $rpcTest) {
+                if (-not $ldapTest.Success -and -not $rpcTest.Success) {
                     $connectionStatus = "CRITICAL"
-                    $connectionDetails = "LDAP: FAILED, RPC: FAILED"
-                } elseif (-not $ldapTest) {
+                    $connectionDetails = "LDAP: FAILED ($($ldapTest.Reason)), RPC: FAILED ($($rpcTest.Reason))"
+                } elseif (-not $ldapTest.Success) {
                     $connectionStatus = "WARNING"
-                    $connectionDetails = "LDAP: FAILED, RPC: OK"
-                } elseif (-not $rpcTest) {
+                    $connectionDetails = "LDAP: FAILED ($($ldapTest.Reason)), RPC: OK"
+                } elseif (-not $rpcTest.Success) {
                     $connectionStatus = "WARNING"
-                    $connectionDetails = "LDAP: OK, RPC: FAILED"
+                    $connectionDetails = "LDAP: OK, RPC: FAILED ($($rpcTest.Reason))"
                 }
                 
                 $ReplicationData.Add([PSCustomObject]@{
@@ -16409,146 +16430,159 @@ function Export-ADReportHtml {
         # Dateinamen in Tabellenzellen als Link ausgeben (Übersicht des Gesamtberichts)
         [switch]$LinkFiles
     )
-    # HTML Design optimiert für DIN A4 Querformat
+    # Linksbündig über die volle Fensterbreite; breite Tabellen wachsen nach rechts. Druck: DIN A4 quer
     $HtmlHead = @"
 <meta http-equiv='Content-Type' content='text/html; charset=utf-8' />
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Active Directory Report</title>
 <style>
-  @media print {
-    @page {
-      size: A4 landscape;
-      margin: 2cm;
-    }
-    body {
-      width: 29.7cm;
-      height: 21cm;
-      margin: 0 auto;
-    }
-  }
-  
-  :root {
-    --primary-color: #0078D4;
-    --border-color: #E1E1E1;
-  }
-  
-  body { 
-    font-family: 'Segoe UI', Arial, sans-serif;
+  * { box-sizing: border-box; }
+
+  body {
+    width: max-content;
+    min-width: 100%;
     margin: 0;
-    padding: 15px;
-    background: white;
-    color: #333;
-    line-height: 1.4;
+    background: #F3F5F8;
+    color: #1F2933;
+    font-family: 'Segoe UI', Arial, sans-serif;
     font-size: 10pt;
-    max-width: 29.7cm;
-    min-height: 21cm;
-    margin: 0 auto;
-    box-sizing: border-box;
-  }
-  
-  .container {
-    width: 100%;
-    min-height: calc(21cm - 4cm); /* A4 height minus margins */
-    margin: 0 auto;
-    background: white;
-    display: flex;
-    flex-direction: column;
-  }
-  
-  table { 
-    border-collapse: collapse;
-    width: 100%;
-    margin: 15px 0;
-    page-break-inside: auto;
-  }
-  
-  tr { 
-    page-break-inside: avoid;
-    page-break-after: auto;
-  }
-  
-  th, td { 
-    padding: 6px 8px;
+    line-height: 1.45;
     text-align: left;
-    border: 1px solid var(--border-color);
-    font-size: 9pt;
-    word-wrap: break-word;
-    max-width: 250px;
-  }
-  
-  th {
-    background-color: var(--primary-color);
-    color: white;
-    font-weight: 600;
-  }
-  
-  tr:nth-child(even) { 
-    background-color: #F8F9FA;
-  }
-  
-  h1 { 
-    text-align: center;
-    color: var(--primary-color);
-    font-size: 16pt;
-    margin: 10px 0 20px 0;
-    padding-bottom: 10px;
-    border-bottom: 2px solid var(--border-color);
-  }
-  
-  .timestamp {
-    text-align: right;
-    color: #666;
-    font-size: 8pt;
-    margin: 10px 0;
   }
 
-  .footer {
-    text-align: center;
-    border-top: 1px solid var(--border-color);
-    padding-top: 10px;
-    margin-top: auto;
-    font-size: 8pt;
-    color: #666;
-    width: 100%;
-    position: relative;
-    bottom: 0;
+  header {
+    padding: 20px 24px;
+    background: #0B3A66;
+    color: #FFFFFF;
   }
+
+  /* Kopf und Fuß bleiben beim seitlichen Scrollen breiter Tabellen links stehen */
+  header > div, footer > div {
+    position: sticky;
+    left: 24px;
+    width: fit-content;
+    max-width: calc(100vw - 64px);
+  }
+
+  .product { color: #B9D6F2; font-size: 9pt; }
+  h1 { margin: 2px 0 14px 0; font-size: 19pt; font-weight: 600; line-height: 1.2; }
+
+  .facts { display: flex; flex-wrap: wrap; gap: 8px 32px; margin: 0; }
+  .facts dt { color: #B9D6F2; font-size: 8.5pt; }
+  .facts dd { margin: 0; font-size: 11pt; font-weight: 600; }
+
+  main { padding: 20px 24px; }
+
+  table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    background: #FFFFFF;
+    border: 1px solid #D5DBE3;
+  }
+
+  th, td {
+    max-width: 420px;
+    padding: 7px 12px;
+    border-bottom: 1px solid #E4E8EE;
+    font-size: 9pt;
+    text-align: left;
+    vertical-align: top;
+    overflow-wrap: break-word;
+  }
+
+  td { white-space: pre-wrap; font-variant-numeric: tabular-nums; }
+
+  th {
+    position: sticky;
+    top: 0;
+    background: #DCE8F4;
+    color: #0B3A66;
+    border-bottom: 2px solid #0B3A66;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  tbody tr:nth-child(even) { background: #F7F9FB; }
+  tbody tr:hover { background: #E8F1FA; }
+  tbody tr:last-child td { border-bottom: 0; }
+
+  .tag {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 3px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .critical { background: #B42318; color: #FFFFFF; }
+  .high     { background: #FCD9C8; color: #7A2A0B; }
+  .medium   { background: #FFEBB0; color: #614700; }
+  .low      { background: #DCEBFA; color: #0B4A80; }
+  .ok       { background: #D5F0DD; color: #14562B; }
+  .neutral  { background: #E4E8EE; color: #3E4C59; }
+
+  a { color: #0B5CAD; }
+  footer { padding: 0 24px 20px 24px; color: #52606D; font-size: 8.5pt; }
 
   @media print {
-    .container {
-      width: 100%;
-      max-width: none;
-    }
-    
-    table {
-      font-size: 9pt;
-    }
-    
-    th, td {
-      padding: 4px 6px;
-    }
+    @page { size: A4 landscape; margin: 1cm; }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body { width: 100%; background: #FFFFFF; }
+    header { padding: 12px 16px; }
+    main { padding: 12px 0; }
+    footer { padding: 0; }
+    header > div, footer > div, th { position: static; max-width: none; }
+    thead { display: table-header-group; }
+    tr { page-break-inside: avoid; }
+    th, td { max-width: none; padding: 3px 5px; font-size: 7pt; overflow-wrap: anywhere; }
+    th { white-space: normal; overflow-wrap: normal; }
   }
 </style>
 "@
-    $DateTimeNow = Get-Date -Format "dd.MM.yyyy HH:mm:ss"
-    $ReportTitle = if ($Area) { [System.Net.WebUtility]::HtmlEncode("Active Directory Report - $Area") } else { "Active Directory Report" }
+    $ReportTitle = if ($Area) { [System.Net.WebUtility]::HtmlEncode($Area) } else { "Auswertung" }
+    $ReportRows = @(ConvertTo-ADExportRow -Rows $Rows)
+    $DomainFact = if ($env:USERDNSDOMAIN) { "<div><dt>Domäne</dt><dd>$([System.Net.WebUtility]::HtmlEncode($env:USERDNSDOMAIN))</dd></div>" } else { '' }
 
     $HtmlBody = @"
-<div class="container">
+<header><div>
+    <div class="product">Active Directory Report</div>
     <h1>$ReportTitle</h1>
-    <div class="timestamp">Erstellt am $DateTimeNow mit ActiveDirectory_Audit</div>
+    <dl class="facts">
+        $DomainFact
+        <div><dt>Einträge</dt><dd>$($ReportRows.Count)</dd></div>
+        <div><dt>Erstellt am</dt><dd>$(Get-Date -Format "dd.MM.yyyy HH:mm:ss")</dd></div>
+        <div><dt>Erstellt mit</dt><dd>$script:AppName $script:AppVersion</dd></div>
+    </dl>
+</div></header>
+<main>
 "@
 
     $HtmlFooter = @"
-</div>
-<div class="footer">
-    <p>Copyright © $(Get-Date -Format "yyyy") |  Autor: Andreas Hepp | Webseite: <a href="https://www.phinit.de">www.phinit.de</a> / <a href="https://www.psscripts.de">www.psscripts.de</a></p>
-</div>
+</main>
+<footer><div>Copyright © $(Get-Date -Format "yyyy") | Autor: Andreas Hepp | Webseite: <a href="https://www.phinit.de">www.phinit.de</a> / <a href="https://www.psscripts.de">www.psscripts.de</a></div></footer>
 "@
 
-    ConvertTo-ADExportRow -Rows $Rows | ConvertTo-Html -Head $HtmlHead -Body $HtmlBody | ForEach-Object {
+    # Bewertungen farbig hervorheben: nur Zellen, die genau aus einem dieser Begriffe bestehen
+    $tagPatterns = [ordered]@{
+        critical = 'Critical|Kritisch|Fehler|Error|Failed|Verdächtig'
+        high     = 'High|Hoch'
+        medium   = 'Medium|Mittel|Warning|Warnung|Prüfen|Zeitüberschreitung'
+        low      = 'Low|Niedrig|Gering'
+        ok       = 'OK|Healthy|Good|Excellent|Passed|Compliant|Success'
+        neutral  = 'Info|Informational|Keine Daten|Abgebrochen|Unbekannt|Unknown|Minimal|Nicht geprüft|Kein Zugriff'
+    }
+
+    # ConvertTo-Html kodiert Umlaute (&#252;), die Suchmuster müssen dazu passen
+    foreach ($tag in @($tagPatterns.Keys)) { $tagPatterns[$tag] = [System.Net.WebUtility]::HtmlEncode($tagPatterns[$tag]) }
+
+    $ReportRows | ConvertTo-Html -Head $HtmlHead -Body $HtmlBody | ForEach-Object {
         $line = $_
-        if ($LinkFiles) { $line = $line -replace '<td>([\p{L}\p{Nd}_-]+\.(?:csv|html))</td>', '<td><a href="$1">$1</a></td>' }
+        if ($line -like '<tr><th>*') {
+            $line = "<thead>$line</thead>"
+        } elseif ($line -like '<tr><td>*') {
+            foreach ($tag in $tagPatterns.Keys) { $line = $line -replace "<td>($($tagPatterns[$tag]))</td>", "<td><span class=`"tag $tag`">`$1</span></td>" }
+            if ($LinkFiles) { $line = $line -replace '<td>((?:[\p{L}\p{Nd}_-]|&#\d+;)+\.(?:csv|html))</td>', '<td><a href="$1">$1</a></td>' }
+        }
         $line -replace '</body>', "$HtmlFooter</body>"
     } | Out-File -LiteralPath $Path -Encoding UTF8 -ErrorAction Stop
 }

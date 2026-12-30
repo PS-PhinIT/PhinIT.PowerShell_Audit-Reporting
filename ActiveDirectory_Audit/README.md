@@ -141,6 +141,7 @@ All former placeholder buttons now run real reports (event log queries are limit
 ### v0.7.5
 - Full report runs in its own process: a hanging or crashing report no longer stops the run or closes the tool; time limit per report
 - Clicking into the PowerShell window no longer pauses the tool
+- New HTML report layout: left-aligned, full width, highlighted ratings; port checks with timeout
 
 ### v0.7.4
 - Full report: select or deselect reports by category or individually
@@ -408,6 +409,7 @@ Alle bisherigen Platzhalter-Buttons liefern jetzt echte Reports (Eventlog-Abfrag
 ### v0.7.5
 - Gesamtbericht läuft in einem eigenen Prozess: hängende oder abstürzende Berichte stoppen weder den Lauf noch das Tool; Zeitlimit je Bericht
 - Ein Klick ins PowerShell-Fenster hält das Tool nicht mehr an
+- Neues Layout der HTML-Berichte: linksbündig, volle Breite, farbige Bewertungen; Portprüfungen mit Zeitlimit
 
 ### v0.7.4
 - Gesamtbericht: Berichte nach Kategorie oder einzeln an- und abwählen
