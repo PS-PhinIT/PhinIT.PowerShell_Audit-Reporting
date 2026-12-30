@@ -9,6 +9,20 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Ve
 > README rekonstruiert. Das Datum stammt aus dem jeweiligen Skriptstand (Header bzw. Fußzeile); war dort keines hinterlegt, ist der
 > Zeitraum über die benachbarten datierten Stände eingegrenzt.
 
+## [0.5.2] – 30.12.2026
+
+Pull Request: [#8](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/8) – Gesamtbericht und fünfte Audit-Runde.
+
+### Hinzugefügt
+- **Gesamtbericht:** Der Button fragt Zielordner und Format (CSV, HTML oder beides) ab, führt alle 115 Audits nacheinander aus und legt je Bereich eine eigene Datei ab. Eine Übersicht zeigt Status, Anzahl, Dauer und Hinweise. Der Lauf ist abbrechbar; ein Fehler in einem Bereich, etwa durch eine nicht installierte Rolle, beendet ihn nicht.
+- **Storage Summary:** Bewertung bei weniger als 15 % und 5 % freiem Speicher.
+
+### Geändert
+- **Privilege Audit** zeigt nur noch Benutzerkonten. Anmeldungen von SYSTEM, Dienst- und Computerkonten verdeckten sie bisher.
+
+### Behoben
+- **Installed Programs:** Von mehreren Programmen mit gleichem Namen (z. B. verschiedene Versionen) wurde nur eines angezeigt.
+
 ## [0.5.1] – 30.12.2026
 
 Pull Request: [#6](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/6) – vierte Audit-Runde.

@@ -1,6 +1,6 @@
 # 🔍 Client Audit Tool
 
-[![Version](https://img.shields.io/badge/version-0.1.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.1.1-blue.svg)](CHANGELOG.md)
 [![PowerShell](https://img.shields.io/badge/PowerShell-5.1+-blue.svg)](https://github.com/PowerShell/PowerShell)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](../LICENSE)
 
@@ -10,7 +10,7 @@
 >
 > Die Version steht nicht im Dateinamen, sondern im Skript-Header, im Fenstertitel und in der [CHANGELOG.md](CHANGELOG.md).
 >
-> **Aktuelle Version:** 0.1.0 – 30.12.2026
+> **Aktuelle Version:** 0.1.1 – 30.12.2026
 
 ---
 
@@ -43,6 +43,7 @@ Das **Client Audit Tool** ist ein leistungsstarkes PowerShell-basiertes Analyset
 
 ### Export-Funktionen
 
+- 📚 **Gesamtbericht** - Alle Kategorien erfassen und je Kategorie eine Datei (CSV, HTML oder beides) plus Übersicht im gewählten Ordner speichern
 - 📊 **CSV Export** - Strukturierte Datenexports für Excel/Analyse
 - 📄 **HTML Report** - Professioneller, druckfähiger Report mit Styling
 - 🎨 **Formatierte Ausgabe** - Übersichtliche Tabellen und Zusammenfassungen
@@ -125,10 +126,10 @@ Einheitliches PhinIT-Design (Vorlage: ActiveDirectory_Audit):
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
-│ Application_Audit v0.1.0                [Categories][Total Results] [Help][About]│
+│ Application_Audit v0.1.1                [Categories][Total Results] [Help][About]│
 ├───────────────────────┬──────────────────────────────────────────────────┤
 │ 📊 Client Audit       │ Audit Results   Ansicht: [Kategorie ▼]           │
-│ ▼ 🖥️ System           │                          [Export] [Clear Results]│
+│ ▼ 🖥️ System           │          [Export] [Gesamtbericht] [Clear Results]│
 │   Computer / Benutzer │ ┌──────────────────────────────────────────────┐ │
 │   OS                  │ │                                              │ │
 │ ▼ 📦 Audit-Kategorien │ │          DataGrid mit Ergebnissen            │ │

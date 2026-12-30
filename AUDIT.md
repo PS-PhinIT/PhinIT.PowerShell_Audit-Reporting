@@ -163,6 +163,10 @@ Prüfung auf Sicherheit, Fehler, Lücken und Performance sowie auf fehlende und 
 | ActiveDirectory_Audit | Funktionen | DNS „Healthy“ ohne Prüfung; Replikation, Schema, Kerberos-Laufzeiten und Dienstkonten falsch bewertet | ✅ Behoben (0.7.3) |
 | ActiveDirectory_Audit | Stabilität | Abbruch bei Gruppen über 5000 Mitgliedern sowie bei nicht lesbaren Konten und GPOs | ✅ Behoben (0.7.3) |
 | ActiveDirectory_Audit | Performance | Einzelabfragen je Objekt in mehreren Sicherheitsreports | ✅ Behoben (0.7.3) |
+| WindowsServer_Audit, Application_Audit | Fehlende Funktion | Kein Export aller Bereiche in einem Lauf | ✅ Gesamtbericht (0.5.2 / 0.1.1) |
+| WindowsServer_Audit | Funktionen | Gleichnamige Programme fehlten; Privilege Audit mit Systemkonten überfüllt; keine Warnung bei knappem Speicher | ✅ Behoben (0.5.2) |
+| Service_Report | Stabilität | Absturz bei gesperrter Zwischenablage | ✅ Behoben (0.0.4) |
+| Connections_Audit | alle | Keine neuen Befunde; Gesamtbericht nicht sinnvoll (nur eine Liste) | – |
 
 **Prüfergebnis:** 0 Parserfehler, PSScriptAnalyzer ohne Fehler der Stufe „Error“. Die wichtigsten Korrekturen und der Ablauf des Gesamtberichts wurden mit simulierten Daten unter PowerShell 7 getestet. **Nicht geprüft:** Oberfläche unter Windows sowie Abfragen gegen eine echte Domäne.
 

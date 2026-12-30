@@ -8,7 +8,7 @@
     Audit-Optionen (links), Ergebnis-Karte (rechts).
     
 .NOTES
-    Version: 0.1.0
+    Version: 0.1.1
     Author: PhinIT (www.phinit.de)
     Date: 30.12.2026
     Versionshistorie: siehe CHANGELOG.md im Modulordner
@@ -16,7 +16,7 @@
 
 # Name, Version und Stand zentral – werden in Fenstertitel, Kopf-/Fußzeile, Info-Dialog und HTML-Report verwendet
 $script:AppName    = 'Application_Audit'
-$script:AppVersion = '0.1.0'
+$script:AppVersion = '0.1.1'
 $script:AppDate    = '30.12.2026'
 
 Add-Type -AssemblyName PresentationFramework
@@ -321,6 +321,13 @@ $xaml = @"
                                 IsEnabled="False"
                                 Style="{StaticResource ModernButton}"
                                 ToolTip="Ergebnisse als CSV oder HTML exportieren" />
+                            <Button
+                                x:Name="btnFullReport"
+                                Margin="0,0,8,0"
+                                Padding="8,4"
+                                Content="Gesamtbericht"
+                                Style="{StaticResource ModernButton}"
+                                ToolTip="Alle Kategorien erfassen und je Kategorie eine Datei (CSV, HTML oder beides) in einem Ordner ablegen" />
                             <Button
                                 x:Name="btnClear"
                                 Padding="8,4"
@@ -863,6 +870,8 @@ $chkShortcuts = $window.FindName('chkShortcuts')
 $chkExcludeWindows = $window.FindName('chkExcludeWindows')
 $btnStartAudit = $window.FindName('btnStartAudit')
 $btnExport = $window.FindName('btnExport')
+$btnFullReport = $window.FindName('btnFullReport')
+$script:fullReport = $null
 $btnClear = $window.FindName('btnClear')
 $txtStatus = $window.FindName('txtStatus')
 $progressBar = $window.FindName('progressBar')
@@ -909,7 +918,7 @@ function Update-ResultCounters {
 function Set-AuditUiBusy {
     param([bool]$Busy)
     foreach ($ctrl in @($btnStartAudit, $chkInstalledPrograms, $chkStoreApps, $chkRunningProcesses, $chkPrefetch,
-                        $chkAutostart, $chkEventLogs, $chkShortcuts, $chkExcludeWindows)) {
+                        $chkAutostart, $chkEventLogs, $chkShortcuts, $chkExcludeWindows, $btnFullReport)) {
         $ctrl.IsEnabled = -not $Busy
     }
     if ($Busy) {
@@ -967,6 +976,20 @@ function Complete-Audit {
     if ($script:auditData.Count -gt 0) {
         $cmbDataView.SelectedIndex = 0
     }
+    if ($null -ne $script:fullReport) {
+        $report = $script:fullReport
+        $script:fullReport = $null
+        try {
+            Export-FullReport -DataSets $script:auditData -Notes (@($AuditResult.Notes) + $errors) -Folder $report.Folder -Formats $report.Formats
+            $message += "`nGesamtbericht gespeichert: $($report.Folder)"
+        } catch {
+            $message += "`n⚠ Gesamtbericht fehlgeschlagen: $($_.Exception.Message)"
+            $state = 'Error'
+        }
+        Update-Status $message -State $state
+        [System.Windows.MessageBox]::Show($window, $message, 'Gesamtbericht', 'OK', $(if ($state -eq 'Error') { 'Warning' } else { 'Information' })) | Out-Null
+        return
+    }
     Update-Status $message -State $state
 }
 
@@ -993,8 +1016,123 @@ $script:auditTimer.Add_Tick({
         $auditResult = Receive-AuditJob -Job $job
         Complete-Audit -AuditResult $auditResult
     } catch {
+        $script:fullReport = $null
         Set-AuditUiBusy $false
         Update-Status "Fehler beim Audit: $($_.Exception.Message)" -State Error
+    }
+})
+
+# Startet das Hintergrund-Audit mit den gewählten Kategorien (nur UI-Thread)
+function Start-Audit {
+    param([Parameter(Mandatory=$true)][hashtable]$Options)
+    $script:auditData = [ordered]@{}
+    $cmbDataView.Items.Clear()
+    $dataGrid.ItemsSource = $null
+    $txtSummary.Text = "Keine Daten geladen"
+    Update-ResultCounters
+    Set-AuditUiBusy $true
+    Update-Status "Starte Audit..." -State Busy
+
+    try {
+        $script:auditJob = Start-AuditJob -Options $Options
+        $script:auditTimer.Start()
+    } catch {
+        $script:auditJob = $null
+        $script:fullReport = $null
+        Set-AuditUiBusy $false
+        Update-Status "Fehler beim Starten des Audits: $($_.Exception.Message)" -State Error
+    }
+}
+
+# Speichert alle Kategorien einzeln und schreibt eine Übersicht
+function Export-FullReport {
+    param(
+        [Parameter(Mandatory=$true)][System.Collections.IDictionary]$DataSets,
+        [string[]]$Notes,
+        [Parameter(Mandatory=$true)][string]$Folder,
+        [Parameter(Mandatory=$true)][string[]]$Formats
+    )
+    New-Item -Path $Folder -ItemType Directory -Force -ErrorAction Stop | Out-Null
+    $overview = foreach ($category in @('Installierte Programme', 'Windows Store Apps', 'Laufende Prozesse', 'Prefetch-Analyse', 'Autostart-Programme', 'Event-Logs', 'Programmverknüpfungen')) {
+        $rows = @(if ($DataSets.Contains($category)) { $DataSets[$category] })
+        $note = @($Notes | Where-Object { $_ -and $_ -match "'$([regex]::Escape($category))'|$([regex]::Escape($category)) " }) -join ' | '
+        $entry = [PSCustomObject][ordered]@{
+            Kategorie = $category
+            Status = if ($note -like 'Fehler*') { 'Fehler' } elseif ($rows.Count -gt 0) { 'OK' } else { 'Keine Daten' }
+            Anzahl = $rows.Count; CSV = '-'; HTML = '-'; Hinweis = $note
+        }
+        if ($rows.Count -gt 0) {
+            if ($Formats -contains 'CSV') {
+                $entry.CSV = Get-ExportFileName -Area $category -Extension 'csv'
+                $rows | ConvertTo-CsvSafeObject | Export-Csv -LiteralPath (Join-Path $Folder $entry.CSV) -NoTypeInformation -Encoding UTF8 -ErrorAction Stop
+            }
+            if ($Formats -contains 'HTML') {
+                $file = Export-ToHTML -DataSets ([ordered]@{ $category = $rows }) -Path $Folder
+                if (-not $file) { throw "HTML-Report für '$category' konnte nicht gespeichert werden." }
+                $entry.HTML = Split-Path -Path $file -Leaf
+            }
+        }
+        $entry
+    }
+    if ($Formats -contains 'CSV') { $overview | ConvertTo-CsvSafeObject | Export-Csv -LiteralPath (Join-Path $Folder (Get-ExportFileName -Area '00_Uebersicht' -Extension 'csv')) -NoTypeInformation -Encoding UTF8 -ErrorAction Stop }
+    if ($Formats -contains 'HTML') {
+        if (-not (Export-ToHTML -DataSets ([ordered]@{ '00_Uebersicht' = @($overview) }) -Path $Folder)) { throw 'Die Übersicht konnte nicht gespeichert werden.' }
+    }
+}
+
+# Fragt das Format des Gesamtberichts ab; leere Rückgabe = abgebrochen
+function Show-FullReportFormatDialog {
+    param(
+        [int]$ReportCount,
+        [string]$Folder
+    )
+    [xml]$dialogXaml = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Gesamtbericht" Width="460" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI" Background="White">
+    <StackPanel Margin="20">
+        <TextBlock x:Name="TextInfo" TextWrapping="Wrap" Margin="0,0,0,14" />
+        <TextBlock Text="In welchem Format sollen die Berichte gespeichert werden?" FontWeight="SemiBold" Margin="0,0,0,8" />
+        <RadioButton x:Name="RadioCsv" Content="CSV" Margin="0,0,0,6" />
+        <RadioButton x:Name="RadioHtml" Content="HTML" Margin="0,0,0,6" />
+        <RadioButton x:Name="RadioBoth" Content="CSV und HTML" IsChecked="True" Margin="0,0,0,18" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button x:Name="ButtonStart" Content="Starten" Width="100" Height="30" Margin="0,0,8,0" IsDefault="True" />
+            <Button Content="Abbrechen" Width="100" Height="30" IsCancel="True" />
+        </StackPanel>
+    </StackPanel>
+</Window>
+'@
+    $dialog = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $dialogXaml))
+    $dialog.Owner = $window
+    $dialog.FindName('TextInfo').Text = "$ReportCount Kategorien werden erfasst und einzeln gespeichert unter:`n$Folder"
+    $dialog.FindName('ButtonStart').Tag = $dialog
+    $dialog.FindName('ButtonStart').Add_Click({ param($s, $e) $s.Tag.DialogResult = $true })
+    if ($dialog.ShowDialog() -ne $true) { return @() }
+    if ($dialog.FindName('RadioCsv').IsChecked) { return @('CSV') }
+    if ($dialog.FindName('RadioHtml').IsChecked) { return @('HTML') }
+    return @('CSV', 'HTML')
+}
+
+# Gesamtbericht: Ordner und Format abfragen, dann alle Kategorien erfassen und speichern
+$btnFullReport.Add_Click({
+    if ($script:auditJob) { return }
+    $folderDialog = New-Object System.Windows.Forms.FolderBrowserDialog
+    $folderDialog.Description = "Ordner für den Gesamtbericht auswählen. Darin wird ein Unterordner mit Zeitstempel angelegt."
+    $folderDialog.ShowNewFolderButton = $true
+    if ($folderDialog.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { return }
+
+    $target = Join-Path $folderDialog.SelectedPath (Get-ExportFileName -Area "Gesamtbericht_$env:COMPUTERNAME")
+    $formats = @(Show-FullReportFormatDialog -ReportCount 7 -Folder $target)
+    if ($formats.Count -eq 0) { return }
+
+    $script:fullReport = @{ Folder = $target; Formats = $formats }
+    Start-Audit -Options @{
+        InstalledPrograms = $true; StoreApps = $true; RunningProcesses = $true; Prefetch = $true
+        Autostart = $true; EventLogs = $true; Shortcuts = $true
+        ExcludeWindows = [bool]$chkExcludeWindows.IsChecked
+        IsAdmin = [bool]$script:isAdmin
     }
 })
 
@@ -1020,22 +1158,7 @@ $btnStartAudit.Add_Click({
         return
     }
 
-    $script:auditData = [ordered]@{}
-    $cmbDataView.Items.Clear()
-    $dataGrid.ItemsSource = $null
-    $txtSummary.Text = "Keine Daten geladen"
-    Update-ResultCounters
-    Set-AuditUiBusy $true
-    Update-Status "Starte Audit..." -State Busy
-
-    try {
-        $script:auditJob = Start-AuditJob -Options $options
-        $script:auditTimer.Start()
-    } catch {
-        $script:auditJob = $null
-        Set-AuditUiBusy $false
-        Update-Status "Fehler beim Starten des Audits: $($_.Exception.Message)" -State Error
-    }
+    Start-Audit -Options $options
 })
 
 # ComboBox Selection Changed
@@ -1159,6 +1282,7 @@ $($script:AppName) - Kurzanleitung
    die Oberfläche bleibt bedienbar. Fortschritt in der Fußzeile.
 4. Über 'Ansicht' die Kategorie für die Tabelle wählen.
 5. 'Export' speichert CSV-Dateien oder einen HTML-Report auf dem Desktop.
+6. 'Gesamtbericht' erfasst alle Kategorien und speichert sie einzeln im gewählten Ordner.
 
 Hinweis: Die Prefetch-Analyse erfordert Administrator-Rechte.
 "@

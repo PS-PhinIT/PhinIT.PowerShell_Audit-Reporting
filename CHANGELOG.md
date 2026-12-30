@@ -5,13 +5,23 @@ Repository-weite Änderungen. Modulspezifische Änderungen stehen in der jeweili
 | Modul | Aktuelle Version | Changelog |
 |-------|------------------|-----------|
 | ActiveDirectory_Audit | 0.7.3 | [ActiveDirectory_Audit/CHANGELOG.md](ActiveDirectory_Audit/CHANGELOG.md) |
-| WindowsServer_Audit (WindowsServer_Audit) | 0.5.1 | [WindowsServer_Audit/CHANGELOG.md](WindowsServer_Audit/CHANGELOG.md) |
-| Application_Audit | 0.1.0 | [Application_Audit/CHANGELOG.md](Application_Audit/CHANGELOG.md) |
+| WindowsServer_Audit (WindowsServer_Audit) | 0.5.2 | [WindowsServer_Audit/CHANGELOG.md](WindowsServer_Audit/CHANGELOG.md) |
+| Application_Audit | 0.1.1 | [Application_Audit/CHANGELOG.md](Application_Audit/CHANGELOG.md) |
 | Connections_Audit | 0.1.1 | [Connections_Audit/CHANGELOG.md](Connections_Audit/CHANGELOG.md) |
-| Service_Report | 0.0.3 | [Service_Report/CHANGELOG.md](Service_Report/CHANGELOG.md) |
+| Service_Report | 0.0.4 | [Service_Report/CHANGELOG.md](Service_Report/CHANGELOG.md) |
 
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). Repository-Einträge sind nach Datum und Pull Request benannt.
 Grundlage sind die [Pull Requests](https://github.com/PS-PhinIT/PhinIT.PowerShell_Auditing-Reporting/pulls?q=is%3Apr) des Repositorys; der Stand vor dem ersten Pull Request (Erstimport) wurde aus der Git-Historie rekonstruiert.
+
+## 2026-12-30 – Pull Request [#8](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/8): Gesamtbericht und fünfte Audit-Runde (übrige Module)
+
+### Hinzugefügt
+- **WindowsServer_Audit 0.5.2, Application_Audit 0.1.1:** Button „Gesamtbericht“ speichert alle Bereiche einzeln in einem Ordner (CSV, HTML oder beides).
+- **WindowsServer_Audit 0.5.2:** Bewertung bei knappem Speicherplatz.
+
+### Behoben
+- **WindowsServer_Audit 0.5.2:** gleichnamige Programme fehlten; Privilege Audit war mit Systemkonten überfüllt.
+- **Service_Report 0.0.4:** Absturz bei gesperrter Zwischenablage.
 
 ## 2026-12-30 – Pull Request [#7](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/7): Gesamtbericht und fünfte Audit-Runde (ActiveDirectory_Audit)
 
