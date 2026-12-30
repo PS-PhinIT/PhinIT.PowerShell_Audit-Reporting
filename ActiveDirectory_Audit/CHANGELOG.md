@@ -3,6 +3,54 @@
 Alle nennenswerten Änderungen an `ActiveDirectory_Audit.ps1` werden in dieser Datei dokumentiert.
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [0.7.3] – 30.12.2026
+
+Pull Request: [#7](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/7) – Gesamtbericht und fünfte Audit-Runde.
+
+### Hinzugefügt
+- **Gesamtbericht:** Der Button fragt Zielordner und Format (CSV, HTML oder beides) ab, führt dann alle Bereiche der Seitenleiste nacheinander aus und legt je Bereich eine eigene Datei ab. Die Dateien liegen in einem Unterordner mit Zeitstempel, zusammen mit einer Übersicht (Status, Anzahl, Dauer, Fehlertext; in der HTML-Fassung mit Links). Der Lauf ist zwischen zwei Bereichen abbrechbar; ein Fehler in einem Bereich beendet ihn nicht.
+- **GPO Permissions:** Prüfung, ob Computerkonten die GPO lesen können (MS16-072).
+- **DNS Health:** Alterung je Zone und Zonentransfer an beliebige Server.
+- **Password Policy Summary:** bewertet Sperrschwelle, Komplexität, Kennwortverlauf und umkehrbare Verschlüsselung.
+
+### Geändert
+- **Password Expiring Soon** berücksichtigt fein abgestufte Kennwortrichtlinien und zeigt nur die nächsten 7 Tage.
+- **Unused Service Accounts** meldet nur Konten, die länger als 90 Tage nicht angemeldet waren.
+- **Dienstkonten-Reports** erkennen Dienstkonten einheitlich; Namensteile wie „svc“ zählen nur als eigenes Wort.
+- **Risky Group Memberships:** Account, Server und Backup Operators gelten als „High“, Print Operators als „Medium“; verschachtelte Mitglieder sind enthalten.
+- **Expired Passwords / Inheritance Breaks:** deaktivierte Konten bzw. durch AdminSDHolder geschützte Objekte und Systemobjekte gelten als „Low“.
+- **Login Time Analysis:** Die Anzahl der Anmeldungen gilt nur für den abgefragten Domänencontroller; die Spalte heißt jetzt `LogonCountThisDC` und wird nicht mehr bewertet.
+- **Security Dashboard:** kein Punktabzug mehr für Smartcard und `adminCount`; „weak“ heißt jetzt „older than 365 days“.
+- **Mehrfachwerte** (z. B. Gruppen) stehen im Export als Text statt als Typname.
+
+### Behoben
+- **DNS Health** meldete „Healthy“, auch wenn die Prüfung nicht möglich war.
+- **Replication Status:** Einträge ohne Fehler wurden als Fehler gezeigt, mehrere Spalten waren falsch, nur eine Partition wurde geprüft.
+- **Kerberos-Ticketlaufzeiten** waren fest eingetragen; sie werden jetzt aus der Default Domain Policy gelesen.
+- **Schema Extensions / Quotas:** Microsoft- und Fremderweiterungen wurden verwechselt; Schemaversionen teils falsch benannt.
+- **High Privilege Service Accounts:** Gruppen wurden auf deutschen Systemen und bei Verschachtelung nicht erkannt.
+- **Large Groups** brach bei mehr als 5000 Mitgliedern ab und zählte die primäre Gruppe nicht mit.
+- **Deleted Objects Recovery:** Name enthielt den internen Zusatz `DEL:GUID`; ein Abfragefehler erschien als „keine Objekte“.
+- **Locked Users / Administrators** brachen bei einem nicht lesbaren Konto ab.
+- **Empty/Unlinked GPOs, GPO Permissions:** Eine nicht lesbare GPO beendete den ganzen Report.
+- **Nested Groups:** Gruppen mit gleichem Namen wurden zusammengeworfen.
+- **Viele Reports** zeigten und exportierten nicht alle Spalten oder rohe AD-Eigenschaften.
+- **AdminSDHolder Objects** und **Schema Permissions** griffen aus der Abfrage auf die Oberfläche zu.
+
+### Sicherheit
+- **Password Spray Detection, NTLM Audit, Privileged Operation Tracking, Computer Trust Errors** werten die Ereignisse aller Domänencontroller aus statt nur eines einzelnen. Nicht erreichbare Domänencontroller werden gemeldet.
+- **Advanced Delegation** erkennt sensible Einzelrechte (Kennwort zurücksetzen, Mitglieder ändern, SPN, RBCD, Key Credential, UAC).
+- **SID History Abuse** prüft alle Objektklassen; privilegierte SIDs und SIDs der eigenen Domäne gelten als „Critical“.
+- **Schema Permissions** wertete erweiterte Rechte nicht aus.
+- **GPO Permissions:** Schreibrechte für breite Gruppen (z. B. „Jeder“, „Authentifizierte Benutzer“) gelten als „Critical“.
+- **DSGVO/GDPR Compliance** erkennt deutsche Gruppennamen und meldet „hr“ nicht mehr innerhalb anderer Wörter.
+
+### Entfernt
+- Nicht wählbare und nicht umgesetzte Optionen der Topologie und der HeatMap.
+
+### Performance
+- **Honey Tokens, Security Dashboard, Service Accounts with SPN, Privilege Escalation Paths, Risky Memberships** fragen Daten einmal gesammelt statt je Objekt ab.
+
 ## [0.7.2] – 30.12.2026
 
 Pull Request: [#6](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/6) – vierte Audit-Runde.

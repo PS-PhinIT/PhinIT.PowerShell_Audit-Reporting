@@ -4,7 +4,7 @@ Repository-weite Änderungen. Modulspezifische Änderungen stehen in der jeweili
 
 | Modul | Aktuelle Version | Changelog |
 |-------|------------------|-----------|
-| ActiveDirectory_Audit | 0.7.2 | [ActiveDirectory_Audit/CHANGELOG.md](ActiveDirectory_Audit/CHANGELOG.md) |
+| ActiveDirectory_Audit | 0.7.3 | [ActiveDirectory_Audit/CHANGELOG.md](ActiveDirectory_Audit/CHANGELOG.md) |
 | WindowsServer_Audit (WindowsServer_Audit) | 0.5.1 | [WindowsServer_Audit/CHANGELOG.md](WindowsServer_Audit/CHANGELOG.md) |
 | Application_Audit | 0.1.0 | [Application_Audit/CHANGELOG.md](Application_Audit/CHANGELOG.md) |
 | Connections_Audit | 0.1.1 | [Connections_Audit/CHANGELOG.md](Connections_Audit/CHANGELOG.md) |
@@ -12,6 +12,19 @@ Repository-weite Änderungen. Modulspezifische Änderungen stehen in der jeweili
 
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). Repository-Einträge sind nach Datum und Pull Request benannt.
 Grundlage sind die [Pull Requests](https://github.com/PS-PhinIT/PhinIT.PowerShell_Auditing-Reporting/pulls?q=is%3Apr) des Repositorys; der Stand vor dem ersten Pull Request (Erstimport) wurde aus der Git-Historie rekonstruiert.
+
+## 2026-12-30 – Pull Request [#7](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/7): Gesamtbericht und fünfte Audit-Runde (ActiveDirectory_Audit)
+
+Ergebnisse in [AUDIT.md](AUDIT.md#fünfte-audit-runde-30122026), Details im [Modul-Changelog](ActiveDirectory_Audit/CHANGELOG.md).
+
+### Hinzugefügt
+- **ActiveDirectory_Audit 0.7.3:** Button „Gesamtbericht“ speichert alle Bereiche nacheinander in einem Ordner (CSV, HTML oder beides).
+
+### Behoben
+- **ActiveDirectory_Audit 0.7.3:** falsche oder irreführende Ergebnisse u. a. bei DNS, Replikation, Schema, Kerberos-Laufzeiten, Dienstkonten und GPOs; Abbrüche bei großen Gruppen und nicht lesbaren Objekten.
+
+### Sicherheit
+- **ActiveDirectory_Audit 0.7.3:** ereignisbasierte Reports werten alle Domänencontroller aus; sensible Delegierungen, SID-History und Schemarechte werden vollständiger erkannt.
 
 ## 2026-12-30 – Pull Request [#6](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/6): Vierte Audit-Runde
 
