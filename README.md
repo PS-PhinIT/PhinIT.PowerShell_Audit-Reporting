@@ -23,7 +23,7 @@ Das Repository ist in eigenständige Module unterteilt, die spezifische Audit-Au
 | Modul | Zweck | Skript | Version | Doku |
 |-------|-------|--------|---------|------|
 | [`ActiveDirectory_Audit`](ActiveDirectory_Audit/) | Active Directory Reporting & Security-Analyse | [`ActiveDirectory_Audit.ps1`](ActiveDirectory_Audit/ActiveDirectory_Audit.ps1) | 0.7.4 | [README](ActiveDirectory_Audit/README.md) · [CHANGELOG](ActiveDirectory_Audit/CHANGELOG.md) |
-| [`WindowsServer_Audit`](WindowsServer_Audit/) | Windows Server Audit | [`WindowsServer_Audit.ps1`](WindowsServer_Audit/WindowsServer_Audit.ps1) | 0.5.2 | [README](WindowsServer_Audit/README.md) · [CHANGELOG](WindowsServer_Audit/CHANGELOG.md) |
+| [`WindowsServer_Audit`](WindowsServer_Audit/) | Windows Server Audit | [`WindowsServer_Audit.ps1`](WindowsServer_Audit/WindowsServer_Audit.ps1) | 0.6.0 | [README](WindowsServer_Audit/README.md) · [CHANGELOG](WindowsServer_Audit/CHANGELOG.md) |
 | [`Application_Audit`](Application_Audit/) | Software-/Client-Audit | [`Application_Audit.ps1`](Application_Audit/Application_Audit.ps1) | 0.1.1 | [README](Application_Audit/README.md) · [CHANGELOG](Application_Audit/CHANGELOG.md) |
 | [`Connections_Audit`](Connections_Audit/) | Netzwerkverbindungs-Monitor | [`Connections_Audit.ps1`](Connections_Audit/Connections_Audit.ps1) | 0.1.1 | [README](Connections_Audit/README.md) · [CHANGELOG](Connections_Audit/CHANGELOG.md) |
 | [`Service_Report`](Service_Report/) | Dienstkonten und Dienstpfade | [`Service_Report.ps1`](Service_Report/Service_Report.ps1) | 0.0.4 | [README](Service_Report/README.md) · [CHANGELOG](Service_Report/CHANGELOG.md) |
@@ -37,7 +37,8 @@ Das Repository ist in eigenständige Module unterteilt, die spezifische Audit-Au
 * **Security:** Überprüfung von Admin-Rechten, sensitiven Gruppenmitgliedschaften und Kompromittierungs-Indikatoren.
 
 #### 2. `WindowsServer_Audit` (Windows Server Audit)
-* **Server-Check:** 115 Audits mit automatischer Rollen-Erkennung.
+* **Server-Check:** bis zu 139 Audits; angezeigt werden nur die Reports der installierten Rollen und Anwendungen.
+* **Server Applications:** Apache, nginx, MySQL/MariaDB, FileZilla Server u. a. mit hinterlegter Konfiguration.
 * **Security Baseline:** Härtungsprüfungen mit Bewertung (Anmeldedaten, SMB, TLS, RDP/WinRM, Dienste, Audit Policy, BitLocker, LAPS).
 * **AD Health, Sicherheit, Backup, Netzwerk & Dienste:** Strukturierte Audit-Kategorien in der GUI.
 * **Export:** HTML-/CSV-Reports.
@@ -107,7 +108,7 @@ The repository is divided into standalone modules handling specific audit tasks:
 | Module | Purpose | Script | Version | Docs |
 |--------|---------|--------|---------|------|
 | [`ActiveDirectory_Audit`](ActiveDirectory_Audit/) | Active Directory reporting & security analysis | [`ActiveDirectory_Audit.ps1`](ActiveDirectory_Audit/ActiveDirectory_Audit.ps1) | 0.7.4 | [README](ActiveDirectory_Audit/README.md) · [CHANGELOG](ActiveDirectory_Audit/CHANGELOG.md) |
-| [`WindowsServer_Audit`](WindowsServer_Audit/) | Windows Server audit | [`WindowsServer_Audit.ps1`](WindowsServer_Audit/WindowsServer_Audit.ps1) | 0.5.2 | [README](WindowsServer_Audit/README.md) · [CHANGELOG](WindowsServer_Audit/CHANGELOG.md) |
+| [`WindowsServer_Audit`](WindowsServer_Audit/) | Windows Server audit | [`WindowsServer_Audit.ps1`](WindowsServer_Audit/WindowsServer_Audit.ps1) | 0.6.0 | [README](WindowsServer_Audit/README.md) · [CHANGELOG](WindowsServer_Audit/CHANGELOG.md) |
 | [`Application_Audit`](Application_Audit/) | Software / client audit | [`Application_Audit.ps1`](Application_Audit/Application_Audit.ps1) | 0.1.1 | [README](Application_Audit/README.md) · [CHANGELOG](Application_Audit/CHANGELOG.md) |
 | [`Connections_Audit`](Connections_Audit/) | Network connections monitor | [`Connections_Audit.ps1`](Connections_Audit/Connections_Audit.ps1) | 0.1.1 | [README](Connections_Audit/README.md) · [CHANGELOG](Connections_Audit/CHANGELOG.md) |
 | [`Service_Report`](Service_Report/) | Service accounts and service paths | [`Service_Report.ps1`](Service_Report/Service_Report.ps1) | 0.0.4 | [README](Service_Report/README.md) · [CHANGELOG](Service_Report/CHANGELOG.md) |
@@ -121,7 +122,8 @@ The repository is divided into standalone modules handling specific audit tasks:
 * **Security:** Review of Admin rights, sensitive group memberships, and indicators of compromise.
 
 #### 2. `WindowsServer_Audit` (Windows Server Audit)
-* **Server Check:** 115 audits with automatic role detection.
+* **Server Check:** up to 139 audits; only reports for installed roles and applications are shown.
+* **Server applications:** Apache, nginx, MySQL/MariaDB, FileZilla Server and others including their configuration.
 * **Security baseline:** Rated hardening checks (credentials, SMB, TLS, RDP/WinRM, services, audit policy, BitLocker, LAPS).
 * **AD health, security, backup, network & services:** Structured audit categories in the GUI.
 * **Export:** HTML/CSV reports.

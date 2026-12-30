@@ -9,6 +9,24 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Ve
 > README rekonstruiert. Das Datum stammt aus dem jeweiligen Skriptstand (Header bzw. Fußzeile); war dort keines hinterlegt, ist der
 > Zeitraum über die benachbarten datierten Stände eingegrenzt.
 
+## [0.6.0] – 30.12.2026
+
+Pull Request: [#9](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/9) – Rollenerkennung und Server-Anwendungen.
+
+### Hinzugefügt
+- **Rollenerkennung beim Start:** Die Seitenleiste zeigt nur Reports installierter Rollen; leere Kategorien entfallen. Quelle ist `Get-WindowsFeature`, ersatzweise die Dienste der Rollen. Schlägt die Erkennung fehl, erscheinen alle Reports.
+- **Detected Roles & Applications:** zeigt das Ergebnis der Erkennung und führt sie nach Änderungen am Server erneut aus.
+- **Server Applications:** Apache, nginx, Tomcat, Caddy, MySQL/MariaDB, PostgreSQL, MongoDB, Redis/Memurai, Oracle, Firebird, Elasticsearch, FileZilla Server, OpenSSH, hMailServer, Docker, RabbitMQ, Jenkins, Grafana, Veeam und PRTG. Erkannt werden Dienste und laufende Programme ohne Dienst (z. B. XAMPP). Jeder Report zeigt Version, Status, Konto, Ports und, wo einfach lesbar, die aktiven Einstellungen der Konfigurationsdatei samt eingebundener Dateien bei Apache und nginx.
+- **Detected Applications** (Übersicht aller erkannten Anwendungen), **Third-Party Services** (alle Dienste anderer Hersteller, auch unbekannter Anwendungen) und **SQL Server Configuration** (Edition, Version, Port, Authentifizierung, Verschlüsselung).
+
+### Geändert
+- **Gesamtbericht:** Reports nicht installierter Rollen und Anwendungen werden nicht mehr ausgeführt.
+- **Active Directory:** Die AD-Reports erscheinen nur noch auf Servern mit der Rolle AD DS, nicht mehr auf Servern, die nur die RSAT-Werkzeuge haben. Dafür ist ActiveDirectory_Audit gedacht.
+- **Failover Clustering** hat eine eigene Kategorie statt eines Eintrags unter „AD Advanced Info“.
+
+### Sicherheit
+- Kennwörter, Schlüssel und Tokens aus Konfigurationsdateien werden maskiert; angezeigt wird nur, dass sie gesetzt sind.
+
 ## [0.5.2] – 30.12.2026
 
 Pull Request: [#8](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/8) – Gesamtbericht und fünfte Audit-Runde.

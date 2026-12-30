@@ -1,6 +1,6 @@
 # WindowsServer_Audit – WindowsServer_Audit (Windows Server Audit)
 
-![Version](https://img.shields.io/badge/Version-0.5.2-blue)
+![Version](https://img.shields.io/badge/Version-0.6.0-blue)
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1+-green)
 ![OS](https://img.shields.io/badge/OS-Windows%20Server-blue)
 
@@ -8,11 +8,11 @@
 >
 > Die Version steht nicht im Dateinamen, sondern im Skript-Header, im Fenstertitel und in der [CHANGELOG.md](CHANGELOG.md).
 >
-> **Aktuelle Version:** 0.5.2 – 30.12.2026
+> **Aktuelle Version:** 0.6.0 – 30.12.2026
 
 ## 🚀 WindowsServer_Audit - Windows Server Audit
 
-115 Audits, nach Themen gegliedert. Jeder Report lässt sich als CSV oder HTML exportieren.
+Bis zu 139 Audits, nach Themen gegliedert. Angezeigt werden nur die Reports der installierten Rollen und Anwendungen. Jeder Report lässt sich als CSV oder HTML exportieren.
 
 ### Audit-Bereiche
 
@@ -26,16 +26,18 @@
 | **Active Directory** | Domain Controllers, Domain/Forest Info, OUs, Domain Admins (rekursiv), Computer/Benutzer, FSMO, Replikation, Standorte, Trusts, Kennwortrichtlinie, DC-Dienste, dcdiag |
 | **DNS & DHCP** | Konfiguration, Zonen, Forwarder, Cache, Scavenging, DNSSEC; Scopes, Reservierungen, Leases, Failover, autorisierte Server |
 | **Dateidienste & Speicher** | File Shares, Share Permissions, FSRM-Quotas, Shadow Copies, DFS, Windows Server Backup |
-| **Weitere Rollen** | IIS, Zertifikate/AD CS, RDS, Hyper-V, WSUS, NPS, KMS, WDS, Druckserver, Failover Cluster, SQL Server, Exchange, SharePoint |
+| **Weitere Rollen** | IIS, Zertifikate/AD CS, RDS, Hyper-V, WSUS, NPS, KMS, WDS, Druckserver, Failover Cluster |
+| **Server Applications** | SQL Server (Dienste, Konfiguration), Exchange, SharePoint, Apache, nginx, Tomcat, Caddy, MySQL/MariaDB, PostgreSQL, MongoDB, Redis/Memurai, Oracle, Firebird, Elasticsearch, FileZilla Server, OpenSSH, hMailServer, Docker, RabbitMQ, Jenkins, Grafana, Veeam, PRTG; dazu Detected Applications und Third-Party Services |
 
 ### Bewertung
 Die Reports der Security Baseline und mehrere Bestandsreports enthalten eine Spalte **Bewertung** (`OK`, `Prüfen`, `Risiko`, `Info`). Sie vergleicht den gefundenen Wert mit der üblichen Härtungsempfehlung und ersetzt keine Prüfung im Einzelfall. Kennwörter und Wiederherstellungsschlüssel werden nie ausgegeben, nur ihr Vorhandensein.
 
 ### Kernfunktionen
-*   **Rollen-Erkennung:** Reports zu nicht installierten Rollen melden das statt eines Fehlers.
+*   **Rollen-Erkennung:** Beim Start werden Rollen und Server-Anwendungen erkannt. Seitenleiste und Gesamtbericht enthalten nur deren Reports. „Detected Roles & Applications“ zeigt das Ergebnis und erkennt nach Änderungen neu; schlägt die Erkennung fehl, erscheinen alle Reports.
+*   **Konfiguration von Server-Anwendungen:** Die Reports lesen die aktiven Einstellungen aus der Konfigurationsdatei (z. B. `httpd.conf`, `nginx.conf`, `my.ini`). Kennwörter, Schlüssel und Tokens werden maskiert. Exporte vor der Weitergabe trotzdem prüfen.
 *   **Hintergrundausführung** mit Fortschritt und Laufzeit; die GUI bleibt bedienbar.
 *   **HTML-/CSV-Export** mit Dateinamen nach Bereich.
-*   **Gesamtbericht:** alle Audits nacheinander ausführen und je Bereich eine Datei (CSV, HTML oder beides) plus Übersicht im gewählten Ordner ablegen.
+*   **Gesamtbericht:** alle angezeigten Audits nacheinander ausführen und je Bereich eine Datei (CSV, HTML oder beides) plus Übersicht im gewählten Ordner ablegen.
 
 ### 🖥️ Oberfläche
 Einheitliches PhinIT-Design (Vorlage: ActiveDirectory_Audit):
