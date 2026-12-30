@@ -1,7 +1,7 @@
 ﻿<#
 ================================================================================
     ActiveDirectory_Audit - Active Directory Reporting Tool
-    Version: 0.7.0
+    Version: 0.7.1
     
     Beschreibung:
     Umfassendes Reporting-Tool für Active Directory mit moderner WPF-GUI.
@@ -40,7 +40,7 @@ AUTOR:
 
 # Name, Version und Stand zentral – werden in Fenstertitel, Kopf-/Fußzeile und im Info-Dialog verwendet
 $script:AppName    = 'ActiveDirectory_Audit'
-$script:AppVersion = '0.7.0'
+$script:AppVersion = '0.7.1'
 $script:AppDate    = '30.12.2026'
 
 [xml]$Global:XAML = @"
@@ -16204,7 +16204,8 @@ Function Get-SecurityHeatMapData {
             }))
         }
         
-        return $heatMapData | Sort-Object Score
+        # Windows PowerShell 5.1 sortiert Hashtables nur über einen Skriptblock
+        return $heatMapData | Sort-Object { $_.Score }
     }
     catch {
         Write-Error "Fehler beim Erstellen der HeatMap-Daten: $_"
@@ -16240,13 +16241,13 @@ Function Draw-SecurityHeatMap {
     
     # Erstelle Grid-Definitionen
     for ($i = 0; $i -lt $rows; $i++) {
-        $rowDef = New-Object System.Windows.RowDefinition
+        $rowDef = New-Object System.Windows.Controls.RowDefinition
         $rowDef.Height = "1*"
         $Container.RowDefinitions.Add($rowDef)
     }
     
     for ($i = 0; $i -lt $cols; $i++) {
-        $colDef = New-Object System.Windows.ColumnDefinition
+        $colDef = New-Object System.Windows.Controls.ColumnDefinition
         $colDef.Width = "1*"
         $Container.ColumnDefinitions.Add($colDef)
     }
@@ -16415,9 +16416,9 @@ Function Add-FieldToReport {
     $fieldContainer.Padding = "10"
     
     $grid = New-Object System.Windows.Controls.Grid
-    $col1 = New-Object System.Windows.ColumnDefinition
+    $col1 = New-Object System.Windows.Controls.ColumnDefinition
     $col1.Width = "*"
-    $col2 = New-Object System.Windows.ColumnDefinition
+    $col2 = New-Object System.Windows.Controls.ColumnDefinition
     $col2.Width = "Auto"
     $grid.ColumnDefinitions.Add($col1)
     $grid.ColumnDefinitions.Add($col2)
@@ -16498,7 +16499,8 @@ Function Build-CustomReport {
             foreach ($adObject in $objects) {
                 # Alle gewählten Felder als Spalten anlegen (einheitliches Schema bei gemischten Objekttypen)
                 $row = [ordered]@{ ObjectType = $definition.Category }
-                foreach ($field in $selectedFields) { $row[$field] = $null }
+                # Spaltenname ohne Punkt: WPF deutet "User.Name" als verschachtelte Eigenschaft und zeigt die Spalte leer an
+                foreach ($field in $selectedFields) { $row[$field.Replace('.', ' ')] = $null }
                 foreach ($field in $categoryFields) {
                     $prop = ($field -split '\.')[-1]
                     $value = switch ($prop) {
@@ -16507,7 +16509,7 @@ Function Build-CustomReport {
                         'Manager' { if ($adObject.Manager) { ($adObject.Manager -split ',')[0] -replace '^CN=' } else { $null } }
                         default { $adObject.$prop }
                     }
-                    $row[$field] = $value
+                    $row[$field.Replace('.', ' ')] = $value
                 }
                 $results.Add([PSCustomObject]$row)
             }
@@ -17324,13 +17326,13 @@ Function Initialize-ADReportForm {
                                     Name = 'Benutzer';
                                     Expression = {$_.UserDisplayName}
                                 }, @{
-                                    Name = 'Benutzer (SAM)';
+                                    Name = 'Benutzer SAM';
                                     Expression = {$_.UserSamAccountName}
                                 }, @{
                                     Name = 'Gruppe';
                                     Expression = {$_.GroupName}
                                 }, @{
-                                    Name = 'Gruppe (SAM)';
+                                    Name = 'Gruppe SAM';
                                     Expression = {$_.GroupSamAccountName}
                                 }, @{
                                     Name = 'Gruppentyp';
