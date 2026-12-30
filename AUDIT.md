@@ -139,6 +139,20 @@ Prüfung auf Sicherheit, Fehler, Lücken und Performance sowie auf fehlende und 
 
 **Prüfergebnis:** 0 Parserfehler, PSScriptAnalyzer ohne Fehler der Stufe „Error“, XAML wohlgeformt, keine fehlenden `FindName`-Referenzen, alle 115 Audit-Buttons in WindowsServer_Audit verbunden. Die Security Baseline und die geänderten Funktionen der übrigen Module wurden mit simulierten Daten unter PowerShell 7 getestet. **Nicht geprüft:** Oberfläche unter Windows, die überarbeiteten Bestandsreports von WindowsServer_Audit und Abfragen gegen reale Server.
 
+## Vierte Audit-Runde (30.12.2026)
+
+| Modul | Bereich | Befund | Status |
+|-------|---------|--------|--------|
+| ActiveDirectory_Audit | Sicherheit | Gruppen mit gefährlichen Rechten nur als „Unknown Identity“ gemeldet; Admin-Konten in verschachtelten Gruppen übersehen; Dashboard zählte falsch | ✅ Behoben (0.7.2) |
+| ActiveDirectory_Audit | Funktionen | Attribute nicht geladen (leere Spalten, falsche Löschempfehlung bei leeren Gruppen); Filterfehler bei Namen mit Hochkomma; Exchange 2016/2019 als unterstützt gewertet | ✅ Behoben (0.7.2) |
+| ActiveDirectory_Audit | Performance | „Admin Users“ mit einer Gruppenabfrage je Benutzer der Domäne | ✅ Behoben (0.7.2) |
+| ActiveDirectory_Audit, WindowsServer_Audit | Anzeige / Export | Spalten, die in der ersten Zeile fehlen, gingen verloren | ✅ Behoben (0.7.2 / 0.5.1) |
+| WindowsServer_Audit | Funktionen | Umgebrochene deutsche `dcdiag`-Zeilen: Fehler als „Info“ angezeigt | ✅ Behoben (0.5.1) |
+| Connections_Audit | Funktionen | Filter „Richtung“ ohne gewählten Service wirkungslos | ✅ Behoben (0.1.1) |
+| Application_Audit, Service_Report | alle | Keine neuen Befunde | – |
+
+**Prüfergebnis:** 0 Parserfehler, PSScriptAnalyzer ohne neue Fehler der Stufe „Error“. Die wichtigsten Korrekturen wurden mit simulierten Daten unter PowerShell 7 getestet. **Nicht geprüft:** Oberfläche unter Windows sowie Abfragen gegen eine echte Domäne und reale Server.
+
 ---
 
 ## Empfehlungen

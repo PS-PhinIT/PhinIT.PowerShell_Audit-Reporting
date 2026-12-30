@@ -9,6 +9,15 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Ve
 > README rekonstruiert. Das Datum stammt aus dem jeweiligen Skriptstand (Header bzw. Fußzeile); war dort keines hinterlegt, ist der
 > Zeitraum über die benachbarten datierten Stände eingegrenzt.
 
+## [0.5.1] – 30.12.2026
+
+Pull Request: [#6](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/6) – vierte Audit-Runde.
+
+### Behoben
+- **Domain Controller Health:** Auf deutschen Servern bricht `dcdiag` lange Zeilen um; fehlgeschlagene Tests erschienen dadurch als „Info“ statt als „Fehler“.
+- **WDS Configuration:** zeigt Dienststatus, Starttyp und Stammordner statt eines Registry-Werts, der keine Version ist.
+- **Alle Reports:** Spalten, die in der ersten Zeile fehlten, erschienen weder in der Tabelle noch im Export.
+
 ## [0.5.0] – 30.12.2026
 
 Pull Request: [#5](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/5) – dritte Audit-Runde: Sicherheit, Fehler, fehlende und überflüssige Reports.
