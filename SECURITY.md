@@ -6,8 +6,8 @@ Unterstützt wird jeweils nur die **aktuelle Version** eines Moduls (siehe Root-
 
 | Modul | Unterstützte Version |
 |-------|----------------------|
-| ActiveDirectory_Audit | 0.7.5 |
-| WindowsServer_Audit (WindowsServer_Audit) | 0.6.1 |
+| ActiveDirectory_Audit | 0.7.6 |
+| WindowsServer_Audit (WindowsServer_Audit) | 0.6.2 |
 | Application_Audit | 0.1.2 |
 | Connections_Audit | 0.1.2 |
 | Service_Report | 0.0.5 |

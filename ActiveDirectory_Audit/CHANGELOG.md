@@ -3,6 +3,35 @@
 Alle nennenswerten Änderungen an `ActiveDirectory_Audit.ps1` werden in dieser Datei dokumentiert.
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [0.7.6] – 30.12.2026
+
+Pull Request: [#11](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/11) – sechste Audit-Runde.
+
+### Behoben
+- **Audit Policy Compliance:** Die wirksamen Einstellungen wurden auf deutschsprachigen Domänencontrollern nicht gelesen. Die Auswertung ist jetzt sprachunabhängig.
+- **Nested Groups:** Nur Gruppen, die selbst im Kreis liegen, gelten als zirkulär; bisher auch alle Gruppen darunter.
+- **Empty Groups:** Gruppen, die Konten als primäre Gruppe dienen (z. B. Domänen-Benutzer), gelten nicht mehr als leer. Für integrierte Gruppen gibt es keine Löschempfehlung mehr.
+- **SYSVOL Health Check:** War die GPO-Liste nicht lesbar, wurden alle Ordner als verwaist gemeldet.
+- **Privilege Escalation Paths / Schema Admin Paths:** Rechte auf einzelne unkritische Attribute zählen nicht mehr als Eskalationspfad, das Recht „sich selbst hinzufügen“ dagegen schon. Eine Zeile je Konto und Gruppe.
+- **Kennwortrichtlinien:** Ein Höchstalter von 0 wird als „läuft nie ab“ angezeigt und bewertet.
+- **krbtgt:** keine Empfehlung mehr, das Konto zu löschen; die Bewertung steht nur noch im Golden-Ticket-Bericht.
+- **GPO Overview:** Nicht lesbare GPOs erscheinen als „Review“ statt als „nicht verknüpft“.
+- **DSGVO:** Nie angemeldete Konten werden nach Kontoalter bewertet, statt pauschal mit 999 Tagen.
+- **Risky Group Memberships:** Deutsche Gruppennamen mit Bindestrich werden richtig zugeordnet.
+
+### Geändert
+- **Bewertungen:** Deaktivierte Konten werden in den Konten- und Gruppenberichten höchstens als „Medium“ eingestuft. Dashboard, Abteilungsberichte und Heatmap rechnen nur mit aktiven Konten.
+- **Department Statistics:** Der Score richtet sich nach dem Anteil betroffener Konten; ein Konto mit mehreren Befunden zählt einmal.
+- **Compromise Indicators:** Zeilen ohne Befund stehen auf „Info“; Anmeldungen außerhalb der Arbeitszeit und alte Kennwörter sind niedriger eingestuft.
+- **Darstellung:** Datumswerte einheitlich als `yyyy-MM-dd`; weitere Bewertungen (PASS, FAIL, Review, Fehlt usw.) sind im HTML-Bericht farbig markiert.
+
+### Entfernt
+- **Quotas and Limits:** Zeile zu GPOs mit langer Beschreibung (kein Grenzwert).
+
+### Performance
+- **GPO-Berichte:** Jede GPO wird im Gesamtbericht nur noch einmal geladen; sechs Berichte nutzen dieselben Daten.
+- **DC-Erreichbarkeit:** einmal je Domänencontroller geprüft und 5 Minuten gemerkt. Antwortet ein DC nicht auf Ping, zählt der LDAP-Port.
+
 ## [0.7.5] – 30.12.2026
 
 Pull Request: [#10](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/10) – Stabiler Gesamtbericht.

@@ -1,7 +1,7 @@
 ﻿<#
 ================================================================================
     ActiveDirectory_Audit - Active Directory Reporting Tool
-    Version: 0.7.5
+    Version: 0.7.6
     
     Beschreibung:
     Umfassendes Reporting-Tool für Active Directory mit moderner WPF-GUI.
@@ -46,7 +46,7 @@ param(
 
 # Name, Version und Stand zentral – werden in Fenstertitel, Kopf-/Fußzeile und im Info-Dialog verwendet
 $script:AppName    = 'ActiveDirectory_Audit'
-$script:AppVersion = '0.7.5'
+$script:AppVersion = '0.7.6'
 $script:AppDate    = '30.12.2026'
 
 [xml]$Global:XAML = @"
@@ -1898,6 +1898,29 @@ Function Get-ADNameFromDN {
     return (($DistinguishedName -replace '^\w+=((?:\\.|[^,\\])+)(,.*)?$', '$1') -replace '\\([^0-9A-Fa-f])', '$1')
 }
 
+# Erreichbarkeit eines Domain Controllers: Ping ist oft per Firewall gesperrt, dann zählt LDAP (Port 389)
+Function Test-ADServerOnline {
+    [CmdletBinding()]
+    param([AllowNull()][AllowEmptyString()][string]$ComputerName)
+
+    if (-not $ComputerName) { return $false }
+    return [bool](Get-EasyADCachedValue -Key "Online:$ComputerName" -Minutes 5 -ScriptBlock {
+        (Test-Connection -ComputerName $ComputerName -Count 1 -Quiet -ErrorAction SilentlyContinue) -or (Test-ADTcpPort -ComputerName $ComputerName -Port 389 -TimeoutSeconds 5).Success
+    })
+}
+
+# XML-Bericht einer GPO als Text. Mehrere Berichte werten dieselben GPOs aus, deshalb gecached; wirft bei Lesefehlern.
+Function Get-ADGpoReportXml {
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)]$Gpo)
+
+    return Get-EasyADCachedValue -Key "GpoReport:$($Gpo.Id):$($Gpo.ModificationTime)" -ScriptBlock {
+        $xml = [string](Get-GPOReport -Guid $Gpo.Id -ReportType Xml -ErrorAction Stop)
+        if (-not $xml) { throw "Empty GPO report" }
+        $xml
+    }
+}
+
 # --- Log-Funktion für konsistente Fehlerausgabe ---
 Function Write-ADReportLog {
     [CmdletBinding()]
@@ -2351,11 +2374,12 @@ Function Get-WeakPasswordPolicyUsers {
         $DomainPasswordPolicy = Get-ADDefaultDomainPasswordPolicy
         $MinPasswordAge = $DomainPasswordPolicy.MinPasswordAge.Days
         $MaxPasswordAge = $DomainPasswordPolicy.MaxPasswordAge.Days
+        $maxAgeText = "$MaxPasswordAge days"
         # 0 bedeutet "Kennwörter laufen nie ab" - ohne Ersatzwert würden alle Kennwörter als extrem veraltet gelten
-        if ($MaxPasswordAge -le 0) { $MaxPasswordAge = 365 }
+        if ($MaxPasswordAge -le 0) { $MaxPasswordAge = 365; $maxAgeText = "passwords never expire (rating uses 365 days)" }
         $MinPasswordLength = $DomainPasswordPolicy.MinPasswordLength
         
-        Write-ADReportLog -Message "Domain Password Policy - Min Age: $MinPasswordAge days, Max Age: $MaxPasswordAge days, Min Length: $MinPasswordLength chars" -Type Info -Terminal
+        Write-ADReportLog -Message "Domain Password Policy - Min Age: $MinPasswordAge days, Max Age: $maxAgeText, Min Length: $MinPasswordLength chars" -Type Info -Terminal
         
         # Load all users with relevant properties
         $AllUsers = @(Get-ADUser -Filter * -Properties $Properties | Select-Object -ExcludeProperty 'PropertyNames','AddedProperties','RemovedProperties','ModifiedProperties','PropertiesCount')
@@ -2366,6 +2390,8 @@ Function Get-WeakPasswordPolicyUsers {
         
         # Enhanced analysis for weak password policies
         $WeakPasswordUsers = @(foreach ($user in $AllUsers) {
+            # krbtgt (RID 502) wird im Golden-Ticket-Bericht bewertet; Kennwortregeln für Benutzer passen hier nicht
+            if ([string]$user.SID -like '*-502') { continue }
             $issues = [System.Collections.Generic.List[object]]::new()
             $riskLevel = 0
             $recommendations = [System.Collections.Generic.List[object]]::new()
@@ -2389,10 +2415,11 @@ Function Get-WeakPasswordPolicyUsers {
             
             # 3. No password set or extremely old password
             if ($null -eq $user.PasswordLastSet) {
-                $issues.Add("No password set")
-                $riskLevel += 5
-                $recommendations.Add("Set password immediately")
-                $securityFlags.Add("NO_PASSWORD")
+                # pwdLastSet = 0: Kennwortwechsel bei nächster Anmeldung verlangt oder nie gesetzt - AD unterscheidet das nicht
+                $issues.Add("Password change required at next logon or password never set")
+                $riskLevel += 1
+                $recommendations.Add("Check whether the initial password is still in use")
+                $securityFlags.Add("MUST_CHANGE_PASSWORD")
             } elseif ($user.PasswordLastSet -lt (Get-Date).AddDays(-($MaxPasswordAge * 3))) {
                 $issues.Add("Password extremely outdated (>$($MaxPasswordAge * 3) days)")
                 $riskLevel += 4
@@ -2471,17 +2498,8 @@ Function Get-WeakPasswordPolicyUsers {
                 $securityFlags.Add("FAILED_LOGONS")
             }
             
-            # 11. Service account without SPN (potentially misconfigured)
+            # 11. Dienstkonto nur als Kontext: Ohne SPN ist kein Mangel, ein SPN macht das Konto erst per Kerberoasting angreifbar
             $isServiceAccount = [bool](@(Get-ADServiceAccountMatch -Account $user).Count)
-            
-            if ($isServiceAccount) {
-                if (-not $user.ServicePrincipalNames) {
-                    $issues.Add("Service account without SPN")
-                    $riskLevel += 1
-                    $recommendations.Add("Configure SPN for service account")
-                    $securityFlags.Add("SERVICE_NO_SPN")
-                }
-            }
             
             # 12. Never logged in accounts with high privileges
             if ($user.LogonCount -eq 0 -and -not $user.LastLogonDate -and $user.AdminCount -eq 1) {
@@ -2551,19 +2569,18 @@ Function Get-WeakPasswordPolicyUsers {
             }
             
             # 17. Accounts with generic or weak naming
-            $weakNames = @("admin", "administrator", "user", "guest", "test", "temp", "service", "default")
-            foreach ($weakName in $weakNames) {
-                if ($user.SamAccountName -eq $weakName -or $user.SamAccountName -like "$weakName*") {
-                    $issues.Add("Generic/predictable account name")
-                    $riskLevel += 1
-                    $recommendations.Add("Use non-predictable account names")
-                    $securityFlags.Add("WEAK_NAMING")
-                    break
-                }
+            if ($user.SamAccountName -match '^(admin|administrator|user|benutzer|guest|gast|test|temp|service|default)\d*$') {
+                $issues.Add("Generic/predictable account name")
+                $riskLevel += 1
+                $recommendations.Add("Use non-predictable account names")
+                $securityFlags.Add("WEAK_NAMING")
             }
             
             # Only return users with identified vulnerabilities
             if ($issues.Count -gt 0) {
+                # Deaktivierte Konten sind nicht anmeldefähig: höchstens "Low"
+                if (-not $user.Enabled) { $riskLevel = [Math]::Min($riskLevel, 3) }
+                
                 # Categorize risk level
                 $riskCategory = switch ([int]$riskLevel) {
                     {$_ -ge 10} { [string]"Critical"; break }
@@ -2689,10 +2706,10 @@ Function Get-RiskyGroupMemberships {
             'Remote Desktop Users', 'Remotedesktopbenutzer',
             'Enterprise Domain Controllers', 'Organisations-Domänencontroller',
             'Schema Admins', 'Schema-Admins',
-            'Backup Operators', 'Sicherungsoperatoren',
+            'Backup Operators', 'Sicherungsoperatoren', 'Sicherungs-Operatoren',
             'Replicator', 'Replikations-Operator',
             'Server Operators', 'Server-Operatoren',
-            'Print Operators', 'Druckoperatoren',
+            'Print Operators', 'Druckoperatoren', 'Druck-Operatoren',
             'Power Users', 'Hauptbenutzer',
             'Administrators', 'Administratoren'
         )
@@ -2721,7 +2738,8 @@ Function Get-RiskyGroupMemberships {
                 # Try to find group using both name formats (German/English)
                 $group = Get-ADGroup -Filter "Name -eq '$groupName' -or SamAccountName -eq '$groupName'" -ErrorAction SilentlyContinue
                 if (-not $group) {
-                    Write-ADReportLog -Message "Group '$groupName' not found" -Type Warning
+                    # Erwartbar: Es werden die Namen beider Sprachen probiert
+                    Write-ADReportLog -Message "Group '$groupName' not found" -Type Info
                     continue
                 }
                 
@@ -2735,18 +2753,18 @@ Function Get-RiskyGroupMemberships {
                         
                         # Dynamic risk assessment based on group name (normalized to English)
                         $normalizedGroupName = switch -Wildcard ($group.Name) {
-                            { $_ -match '(Domain Admins|Domänen-Admins)' } { "Domain Admins" }
-                            { $_ -match '(Enterprise Admins|Organisations-Admins)' } { "Enterprise Admins" }
-                            { $_ -match '(Schema Admins|Schema-Admins)' } { "Schema Admins" }
-                            { $_ -match '(Administrators|Administratoren)' } { "Administrators" }
-                            { $_ -match '(Domain Controllers|Domänencontroller)' } { "Domain Controllers" }
-                            { $_ -match '(Account Operators|Konten-Operatoren)' } { "Account Operators" }
-                            { $_ -match '(Server Operators|Server-Operatoren)' } { "Server Operators" }
-                            { $_ -match '(Backup Operators|Sicherungs-?[Oo]peratoren)' } { "Backup Operators" }
-                            { $_ -match '(Print Operators|Druck-?[Oo]peratoren)' } { "Print Operators" }
-                            { $_ -match '(Power Users|Hauptbenutzer)' } { "Power Users" }
-                            { $_ -match '(Remote Desktop Users|Remotedesktopbenutzer)' } { "Remote Desktop Users" }
-                            { $_ -match '(Replicator|Replikations-Operator)' } { "Replicator" }
+                            { $_ -match '^(Domain Admins|Domänen-Admins)$' } { "Domain Admins"; break }
+                            { $_ -match '^(Enterprise Admins|Organisations-Admins)$' } { "Enterprise Admins"; break }
+                            { $_ -match '^(Schema Admins|Schema-Admins)$' } { "Schema Admins"; break }
+                            { $_ -match '^(Administrators|Administratoren)$' } { "Administrators"; break }
+                            { $_ -match '^(Domain Controllers|Domänencontroller)$' } { "Domain Controllers"; break }
+                            { $_ -match '^(Account Operators|Konten-Operatoren)$' } { "Account Operators"; break }
+                            { $_ -match '^(Server Operators|Server-Operatoren)$' } { "Server Operators"; break }
+                            { $_ -match '^(Backup Operators|Sicherungs-?[Oo]peratoren)$' } { "Backup Operators"; break }
+                            { $_ -match '^(Print Operators|Druck-?[Oo]peratoren)$' } { "Print Operators"; break }
+                            { $_ -match '^(Power Users|Hauptbenutzer)$' } { "Power Users"; break }
+                            { $_ -match '^(Remote Desktop Users|Remotedesktopbenutzer)$' } { "Remote Desktop Users"; break }
+                            { $_ -match '^(Replicator|Replikations-Operator)$' } { "Replicator"; break }
                             default { $group.Name }
                         }
                         
@@ -2758,6 +2776,8 @@ Function Get-RiskyGroupMemberships {
                             { $_ -in @("Power Users", "Remote Desktop Users", "Replicator") } { "Low" }
                             default { "Medium" }
                         }
+                        # Deaktivierte Mitglieder sind erst nach einer Reaktivierung nutzbar
+                        if (-not $userDetails.Enabled -and $riskLevel -in @("Critical", "High")) { $riskLevel = "Medium" }
                         
                         # Enhanced recommendation generation
                         $recommendation = switch ($true) {
@@ -2826,8 +2846,8 @@ Function Get-RiskyGroupMemberships {
                             DisplayName = [string]$userDetails.DisplayName
                             SamAccountName = [string]$userDetails.SamAccountName
                             Enabled = [bool]$userDetails.Enabled
-                            LastLogonDate = if ($userDetails.LastLogonDate) { $userDetails.LastLogonDate.ToString("dd.MM.yyyy HH:mm") } else { "Never" }
-                            PasswordLastSet = if ($userDetails.PasswordLastSet) { $userDetails.PasswordLastSet.ToString("dd.MM.yyyy HH:mm") } else { "Never" }
+                            LastLogonDate = if ($userDetails.LastLogonDate) { $userDetails.LastLogonDate.ToString("yyyy-MM-dd HH:mm") } else { "Never" }
+                            PasswordLastSet = if ($userDetails.PasswordLastSet) { $userDetails.PasswordLastSet.ToString("yyyy-MM-dd HH:mm") } else { "Never" }
                             DaysSinceLastLogon = [int]$daysSinceLastLogon
                             PasswordAge = [int]$passwordAge
                             RiskLevel = [string]$riskLevel
@@ -2951,7 +2971,6 @@ Function Get-PrivilegedAccounts {
             
             if ($account.Enabled -eq $false) {
                 $riskFactors.Add("Account disabled")
-                $riskLevel += 3  # Deactivated privileged accounts are a high risk
             }
 
             if ($account.LastLogonDate -and $account.LastLogonDate -lt (Get-Date).AddDays(-90)) {
@@ -2959,13 +2978,16 @@ Function Get-PrivilegedAccounts {
                 $riskLevel += 2
             }
             
+            # Deaktivierte Konten sind nicht anmeldefähig: höchstens "Medium" (Rechte entziehen, aber kein akutes Risiko)
+            if ($account.Enabled -eq $false) { $riskLevel = [Math]::Min($riskLevel, 2) }
+            
             # Privilegien-Level bestimmen
             $privilegeLevel = "Standard"
             if ($account.AdminCount -eq 1 -and ($account.TrustedForDelegation -or $account.TrustedToAuthForDelegation)) {
                 $privilegeLevel = "Critical"
             } elseif ($account.AdminCount -eq 1) {
                 $privilegeLevel = "High"
-            } elseif ($account.ServicePrincipalNames -or $account.TrustedForDelegation) {
+            } elseif ($account.ServicePrincipalNames -or $account.TrustedForDelegation -or $account.TrustedToAuthForDelegation) {
                 $privilegeLevel = "Medium"
             }
             
@@ -2980,7 +3002,7 @@ Function Get-PrivilegedAccounts {
             # Empfehlungen generieren
             $recommendations = [System.Collections.Generic.List[object]]::new()
             if ($account.Enabled -eq $false -and $account.AdminCount -eq 1) {
-                $recommendations.Add("Reset AdminCount for deactivated account")
+                $recommendations.Add("Remove disabled account from privileged groups and reset AdminCount")
             }
             if ($account.LastLogonDate -and $account.LastLogonDate -lt (Get-Date).AddDays(-90)) {
                 $recommendations.Add("Check account usage")
@@ -3049,9 +3071,9 @@ Function Get-DepartmentStatistics {
             $enabledCount = [int]($deptUsers | Where-Object { $_.Enabled -eq $true } | Measure-Object).Count
             $disabledCount = [int]($deptUsers | Where-Object { $_.Enabled -eq $false } | Measure-Object).Count
             $lockedCount = [int]($deptUsers | Where-Object { $_.LockedOut -eq $true } | Measure-Object).Count
-            $neverExpireCount = [int]($deptUsers | Where-Object { $_.PasswordNeverExpires -eq $true } | Measure-Object).Count
+            $neverExpireCount = [int]($deptUsers | Where-Object { $_.Enabled -and $_.PasswordNeverExpires -eq $true } | Measure-Object).Count
             $inactiveCount = [int]($deptUsers | Where-Object { 
-                $_.LastLogonDate -and 
+                $_.Enabled -and $_.LastLogonDate -and 
                 $_.LastLogonDate -lt (Get-Date).AddDays(-90) 
             } | Measure-Object).Count
             
@@ -3073,11 +3095,13 @@ Function Get-DepartmentStatistics {
             # Titel zählen
             $uniqueTitles = [int](@($deptUsers | Where-Object { -not [string]::IsNullOrEmpty($_.Title) } | Select-Object -ExpandProperty Title -Unique).Count)
             
-            # Sicherheits-Score berechnen
+            # Sicherheits-Score: Anteil aktiver Konten ohne Befund. Jedes Konto zählt einmal, deaktivierte sind kein Mangel
             $securityScore = 100.0
-            if ($totalUsers -gt 0) {
-                $issueCount = [int]($disabledCount + $lockedCount + $neverExpireCount + $inactiveCount)
-                $securityScore = [math]::Round(100 - (($issueCount / $totalUsers) * 100), 1)
+            if ($enabledCount -gt 0) {
+                $issueCount = @($deptUsers | Where-Object {
+                    $_.Enabled -and ($_.LockedOut -or $_.PasswordNeverExpires -or ($_.LastLogonDate -and $_.LastLogonDate -lt (Get-Date).AddDays(-90)))
+                }).Count
+                $securityScore = [math]::Round(100 - (($issueCount / $enabledCount) * 100), 1)
             }
             
             # Health Status basierend auf Security Score
@@ -3122,7 +3146,7 @@ Function Get-DepartmentStatistics {
         }
         
         Write-ADReportLog -Message "Department statistics analysis completed. $($DepartmentStats.Count) departments found." -Type Info -Terminal
-        return $DepartmentStats | Sort-Object SecurityScore -Descending
+        return $DepartmentStats | Sort-Object SecurityScore, Department
         
     } catch {
         Write-ADReportLog -Message "Error analyzing department statistics: $($_.Exception.Message)" -Type Error
@@ -3173,16 +3197,17 @@ Function Get-DepartmentSecurityRisks {
                 $null -ne $_.ServicePrincipalNames -and @($_.ServicePrincipalNames).Count -gt 0 -and $_.Enabled -eq $true 
             } | Measure-Object).Count
             
-            $asrepRoastable = [int]($deptUsers | Where-Object { $_.DoesNotRequirePreAuth -eq $true } | Measure-Object).Count
-            $delegationEnabled = [int]($deptUsers | Where-Object { $_.TrustedForDelegation -eq $true } | Measure-Object).Count
-            $reversiblePwd = [int]($deptUsers | Where-Object { $_.AllowReversiblePasswordEncryption -eq $true } | Measure-Object).Count
-            $neverExpire = [int]($deptUsers | Where-Object { $_.PasswordNeverExpires -eq $true } | Measure-Object).Count
+            # Ab hier nur aktive Konten: Deaktivierte sind weder angreifbar noch "inaktiv"
+            $asrepRoastable = [int]($deptUsers | Where-Object { $_.Enabled -and $_.DoesNotRequirePreAuth -eq $true } | Measure-Object).Count
+            $delegationEnabled = [int]($deptUsers | Where-Object { $_.Enabled -and $_.TrustedForDelegation -eq $true } | Measure-Object).Count
+            $reversiblePwd = [int]($deptUsers | Where-Object { $_.Enabled -and $_.AllowReversiblePasswordEncryption -eq $true } | Measure-Object).Count
+            $neverExpire = [int]($deptUsers | Where-Object { $_.Enabled -and $_.PasswordNeverExpires -eq $true } | Measure-Object).Count
             $oldPasswords = [int]($deptUsers | Where-Object { 
-                $_.PasswordLastSet -and $_.PasswordLastSet -lt (Get-Date).AddDays(-180) 
+                $_.Enabled -and $_.PasswordLastSet -and $_.PasswordLastSet -lt (Get-Date).AddDays(-180) 
             } | Measure-Object).Count
             
             $inactiveUsers = [int]($deptUsers | Where-Object { 
-                $_.LastLogonDate -and $_.LastLogonDate -lt (Get-Date).AddDays(-90) 
+                $_.Enabled -and $_.LastLogonDate -and $_.LastLogonDate -lt (Get-Date).AddDays(-90) 
             } | Measure-Object).Count
             
             $disabledUsers = [int]($deptUsers | Where-Object { $_.Enabled -eq $false } | Measure-Object).Count
@@ -3602,7 +3627,7 @@ Function Get-DCSyncRights {
                 Permissions = [string]"$($Results.Count) identities analyzed"
                 IsPrivileged = [string]"$(@($Results | Where-Object { $_.IsPrivileged -eq 'Yes' }).Count) privileged"
                 HasFullDCSync = [string]"$fullDCSyncCount with full capability"
-                RiskLevel = [string]$(if ($criticalCount -gt 0) { "Critical" } elseif ($highCount -gt 0) { "High" } else { "Medium" })
+                RiskLevel = [string]$(if ($criticalCount -gt 0) { "Critical" } elseif ($highCount -gt 0) { "High" } else { "Info" })
                 SecurityImpact = [string]"Critical: $criticalCount, High: $highCount, Full DCSync: $fullDCSyncCount"
                 Remediation = [string]"Review all non-expected identities with DCSync rights"
                 LastModified = [string]$(Get-Date -Format "yyyy-MM-dd HH:mm:ss")
@@ -3748,7 +3773,7 @@ Function Get-SchemaAdminPaths {
                             Status = if ($userDetails.Enabled) { [string]"Enabled" } else { [string]"Disabled" }
                             RiskLevel = [string]$riskLevel
                             SecurityImpact = [string]$securityImpact
-                            LastActivity = if ($userDetails.LastLogonDate) { [string]$userDetails.LastLogonDate.ToString("MM/dd/yyyy HH:mm") } else { [string]"Never" }
+                            LastActivity = if ($userDetails.LastLogonDate) { [string]$userDetails.LastLogonDate.ToString("yyyy-MM-dd HH:mm") } else { [string]"Never" }
                             AccountAge = [string]"$ageInDays days"
                             PathDetails = [string]"Direct member of Schema Admins group with full schema modification privileges"
                             Recommendation = [string]$recommendation
@@ -3851,7 +3876,7 @@ Function Get-SchemaAdminPaths {
                                 Status = if ($userDetails.Enabled) { [string]"Enabled" } else { [string]"Disabled" }
                                 RiskLevel = [string]$riskLevel
                                 SecurityImpact = [string]$securityImpact
-                                LastActivity = if ($userDetails.LastLogonDate) { [string]$userDetails.LastLogonDate.ToString("MM/dd/yyyy HH:mm") } else { [string]"Never" }
+                                LastActivity = if ($userDetails.LastLogonDate) { [string]$userDetails.LastLogonDate.ToString("yyyy-MM-dd HH:mm") } else { [string]"Never" }
                                 AccountAge = [string]"$ageInDays days"
                                 PathDetails = [string]"Enterprise Admin can add themselves to Schema Admins group"
                                 Recommendation = [string]"Monitor Enterprise Admin activities and restrict membership"
@@ -3871,11 +3896,19 @@ Function Get-SchemaAdminPaths {
             $SchemaAdminsACL = Get-ACL -Path "AD:\$($SchemaAdminsGroup.DistinguishedName)" -ErrorAction SilentlyContinue
             
             if ($SchemaAdminsACL) {
-                $ExplicitPermissions = $SchemaAdminsACL.Access | Where-Object {
-                    $_.ActiveDirectoryRights -match "WriteProperty|GenericWrite|WriteDacl|WriteOwner" -and
+                # WriteProperty zählt nur für alle Eigenschaften oder "member" - Rechte auf einzelne andere Attribute ändern keine Mitgliedschaft
+                $ExplicitPermissions = @($SchemaAdminsACL.Access | Where-Object {
+                    ($_.ActiveDirectoryRights -match "GenericAll|GenericWrite|WriteDacl|WriteOwner" -or
+                     ($_.ActiveDirectoryRights -match "WriteProperty|Self" -and [string]$_.ObjectType -in @("00000000-0000-0000-0000-000000000000", "bf9679c0-0de6-11d0-a285-00aa003049e2"))) -and
                     $_.AccessControlType -eq "Allow" -and
                     -not (Test-ADSafeIdentity -Identity $_.IdentityReference.Value)
-                }
+                } | Group-Object { [string]$_.IdentityReference } | ForEach-Object {
+                    # Mehrere Einträge derselben Identität in einer Zeile zusammenfassen
+                    [PSCustomObject]@{
+                        IdentityReference = $_.Name
+                        ActiveDirectoryRights = (@($_.Group | ForEach-Object { ([string]$_.ActiveDirectoryRights) -split ',\s*' } | Sort-Object -Unique) -join ", ")
+                    }
+                })
                 
                 foreach ($perm in $ExplicitPermissions) {
                     $Results.Add([PSCustomObject]@{
@@ -3909,9 +3942,9 @@ Function Get-SchemaAdminPaths {
             ObjectName = [string]"Schema Admin Security Assessment"
             ObjectType = [string]"Report Summary"
             Status = [string]"Analysis Complete"
-            RiskLevel = if ($totalDirectMembers -gt 0) { [string]"Critical" } elseif ($totalElevationPaths -gt 0) { [string]"High" } else { [string]"Low" }
+            RiskLevel = if ($totalDirectMembers -gt 0) { [string]"Critical" } elseif ($totalElevationPaths -gt 0 -or $totalExplicitPerms -gt 0) { [string]"High" } else { [string]"Low" }
             SecurityImpact = [string]"Direct Members: $totalDirectMembers | Elevation Paths: $totalElevationPaths | Explicit Permissions: $totalExplicitPerms"
-            LastActivity = [string](Get-Date).ToString("MM/dd/yyyy HH:mm")
+            LastActivity = [string](Get-Date).ToString("yyyy-MM-dd HH:mm")
             AccountAge = [string]"N/A"
             PathDetails = [string]"Complete analysis of Schema Admin access paths and security risks"
             Recommendation = if ($totalDirectMembers -gt 0) { 
@@ -3945,7 +3978,7 @@ Function Get-SchemaAdminPaths {
             Status = [string]"Failed"
             RiskLevel = [string]"Unknown"
             SecurityImpact = [string]"Analysis failed - cannot assess Schema Admin security"
-            LastActivity = [string](Get-Date).ToString("MM/dd/yyyy HH:mm")
+            LastActivity = [string](Get-Date).ToString("yyyy-MM-dd HH:mm")
             AccountAge = [string]"N/A"
             PathDetails = [string]"Error: $ErrorMessage"
             Recommendation = [string]"Retry analysis or investigate manually"
@@ -4153,10 +4186,16 @@ Function Get-SYSVOLHealthCheck {
                         $GPOFolders = Get-ChildItem "$SYSVOLPath\$($DC.Domain)\Policies" -Directory -ErrorAction SilentlyContinue
                         # GPO-Liste pro Domäne nur einmal laden (nicht pro DC)
                         if (-not $GPOIdCache.ContainsKey($DC.Domain)) {
-                            $ADGPOs = Get-GPO -All -Domain $DC.Domain -ErrorAction SilentlyContinue
-                            $GPOIdCache[$DC.Domain] = @($ADGPOs | ForEach-Object { "{$($_.Id)}" })
+                            try {
+                                $GPOIdCache[$DC.Domain] = @(Get-GPO -All -Domain $DC.Domain -ErrorAction Stop | ForEach-Object { "{$($_.Id)}" })
+                            } catch {
+                                $GPOIdCache[$DC.Domain] = @()
+                                Write-ADReportLog -Message "GPOs of $($DC.Domain) could not be read: $($_.Exception.Message)" -Type Warning
+                            }
                         }
                         $ADGPOIds = $GPOIdCache[$DC.Domain]
+                        # Ohne GPO-Liste gälte jeder Ordner als verwaist
+                        if ($ADGPOIds.Count -eq 0) { throw "GPO list not available" }
                         
                         foreach ($folder in $GPOFolders) {
                             if ($folder.Name -ne "PolicyDefinitions" -and $ADGPOIds -notcontains $folder.Name) {
@@ -4168,23 +4207,37 @@ Function Get-SYSVOLHealthCheck {
                     }
                 }
                 
+                $netlogonAccessible = Test-Path "\\$($DC.HostName)\NETLOGON" -ErrorAction SilentlyContinue
+                $problems = [System.Collections.Generic.List[string]]::new()
+                if (-not $SYSVOLAccessible) { $problems.Add("Check SYSVOL share and DFS replication") }
+                if (-not $netlogonAccessible) { $problems.Add("Check NETLOGON share (Netlogon service, SysvolReady)") }
+                if ($ReplicationMethod -eq "FRS (Legacy)") { $problems.Add("Migrate from FRS to DFSR") }
+                $orphansFound = $orphanedGPOs -is [int] -and $orphanedGPOs -gt 0
+                $notChecked = $ReplicationMethod -in @("Unknown", "Unable to determine")
+                
                 $SYSVOLHealth.Add([PSCustomObject]@{
                     DomainController = $DC.Name
                     SYSVOLAccessible = $SYSVOLAccessible
                     ReplicationMethod = $ReplicationMethod
                     OrphanedGPOFolders = $orphanedGPOs
-                    NetlogonShare = Test-Path "\\$($DC.HostName)\NETLOGON" -ErrorAction SilentlyContinue
-                    Status = if ($SYSVOLAccessible -and $ReplicationMethod -ne "Unknown") { "Healthy" } else { "Issues Detected" }
-                    Remediation = if ($ReplicationMethod -eq "FRS (Legacy)") { "Migrate from FRS to DFSR" } 
-                                 elseif ($orphanedGPOs -is [int] -and $orphanedGPOs -gt 0) { "Clean up orphaned GPO folders" }
+                    NetlogonShare = $netlogonAccessible
+                    Status = if ($problems.Count -gt 0) { "Issues Detected" } elseif ($orphansFound -or $notChecked) { "Review" } else { "Healthy" }
+                    Remediation = if ($problems.Count -gt 0) { $problems -join "; " }
+                                 elseif ($orphansFound) { "Clean up orphaned GPO folders" }
+                                 elseif ($notChecked) { "Replication method could not be determined - check WMI/WinRM access" }
                                  else { "None required" }
+                    Error = ""
                 })
                 
             } catch {
                 $SYSVOLHealth.Add([PSCustomObject]@{
                     DomainController = $DC.Name
                     SYSVOLAccessible = $false
+                    ReplicationMethod = "Unknown"
+                    OrphanedGPOFolders = "Unable to check"
+                    NetlogonShare = "Unknown"
                     Status = "Error"
+                    Remediation = "Check connectivity to the domain controller"
                     Error = $_.Exception.Message
                 })
             }
@@ -4369,19 +4422,15 @@ Function Get-BackupReadinessStatus {
             })
         }
         
-        # DSRM password age check
-        $DomainControllers = Get-ADDomainController -Filter *
-        
-        foreach ($DC in $DomainControllers) {
-            $BackupStatus.Add([PSCustomObject]@{
-                Component = "DSRM Password"
-                DomainController = $DC.Name
-                Value = "n/a"
-                Status = "Manual Check Required"
-                Details = "DSRM password age cannot be checked remotely"
-                Remediation = "Ensure DSRM passwords are documented and regularly updated"
-            })
-        }
+        # Das Alter des DSRM-Kennworts steht nicht im AD - ein Hinweis genügt, statt einer inhaltsgleichen Zeile je DC
+        $BackupStatus.Add([PSCustomObject]@{
+            Component = "DSRM Password"
+            DomainController = "All"
+            Value = "n/a"
+            Status = "Manual Check Required"
+            Details = "DSRM password age cannot be checked remotely"
+            Remediation = "Ensure DSRM passwords are documented and regularly updated on every domain controller"
+        })
         
         # Letzte AD-Sicherung je Partition: Eine VSS-Sicherung des Systemstatus schreibt das Attribut dSASignature neu
         foreach ($partition in (Get-ADRootDSE).namingContexts) {
@@ -4519,7 +4568,7 @@ Function Get-SchemaAnalysis {
             foreach ($change in $RecentChanges) {
                 $SchemaAnalysis.Add([PSCustomObject]@{
                     Name = "Recent Change: $($change.Name)"
-                    Details = "Schema change on $($change.whenCreated.ToString('MM/dd/yyyy'))"
+                    Details = "Schema change on $($change.whenCreated.ToString('yyyy-MM-dd'))"
                     Status = "Info"
                     IsCurrent = $true
                 })
@@ -4784,11 +4833,11 @@ Function Get-QuotasAndLimits {
                 Category = "3. Password Policies"
                 Subcategory = "3.1 Default Domain Policy"
                 Component = "3.1.2 MaxPasswordAge → Password Expiration"
-                CurrentValue = "$($PasswordPolicy.MaxPasswordAge.Days) days"
+                CurrentValue = if ($PasswordPolicy.MaxPasswordAge.Days -eq 0) { "Passwords never expire" } else { "$($PasswordPolicy.MaxPasswordAge.Days) days" }
                 RecommendedValue = "60-365 days"
-                Status = if ($PasswordPolicy.MaxPasswordAge.Days -lt 30 -or $PasswordPolicy.MaxPasswordAge.Days -eq 0) { "Review" } elseif ($PasswordPolicy.MaxPasswordAge.Days -gt 365) { "Long" } else { "OK" }
+                Status = if ($PasswordPolicy.MaxPasswordAge.Days -lt 30) { "Review" } elseif ($PasswordPolicy.MaxPasswordAge.Days -gt 365) { "Long" } else { "OK" }
                 Description = "Maximum time before password must be changed"
-                Remediation = if ($PasswordPolicy.MaxPasswordAge.Days -lt 30) { "Consider longer password age for user convenience" } elseif ($PasswordPolicy.MaxPasswordAge.Days -gt 365) { "Consider shorter password age for security" } else { "Current setting is balanced" }
+                Remediation = if ($PasswordPolicy.MaxPasswordAge.Days -eq 0) { "Acceptable only with MFA and a check against leaked passwords - otherwise set an expiration" } elseif ($PasswordPolicy.MaxPasswordAge.Days -lt 30) { "Consider longer password age for user convenience" } elseif ($PasswordPolicy.MaxPasswordAge.Days -gt 365) { "Consider shorter password age for security" } else { "Current setting is balanced" }
             })
             
             # Minimum Password Age
@@ -5070,10 +5119,10 @@ Function Get-QuotasAndLimits {
             Subcategory = "7.2 Topology Metrics"
             Component = "7.2.2 GlobalCatalogCount → Global Catalog Count"
             CurrentValue = "$($Forest.GlobalCatalogs.Count) servers"
-            RecommendedValue = "At least 1 per site"
-            Status = if ($Forest.GlobalCatalogs.Count -lt $Forest.Sites.Count) { "Insufficient" } else { "Adequate" }
+            RecommendedValue = "At least 2 per forest, 1 per larger site"
+            Status = if ($Forest.GlobalCatalogs.Count -lt 2) { "Insufficient" } elseif ($Forest.GlobalCatalogs.Count -lt $Forest.Sites.Count) { "Review" } else { "Adequate" }
             Description = "Global Catalog servers in forest"
-            Remediation = if ($Forest.GlobalCatalogs.Count -lt $Forest.Sites.Count) { "Consider adding Global Catalogs for better performance" } else { "Global Catalog distribution is adequate" }
+            Remediation = if ($Forest.GlobalCatalogs.Count -lt 2) { "Add a second Global Catalog for redundancy" } elseif ($Forest.GlobalCatalogs.Count -lt $Forest.Sites.Count) { "Not every site has its own Global Catalog - only relevant for sites with many users or slow links" } else { "Global Catalog distribution is adequate" }
         })
         
         $QuotaAnalysis.Add([PSCustomObject]@{
@@ -5129,7 +5178,6 @@ Function Get-QuotasAndLimits {
         $AllGPOs = @(Get-GPO -All -ErrorAction SilentlyContinue)
         if ($AllGPOs) {
             $GPOCount = $AllGPOs.Count
-            $LargeGPOs = @($AllGPOs | Where-Object { $_.Description -and $_.Description.Length -gt 500 })
             
             $QuotaAnalysis.Add([PSCustomObject]@{
                 Category = "9. Group Policy Objects"
@@ -5140,17 +5188,6 @@ Function Get-QuotasAndLimits {
                 Status = if ($GPOCount -gt 800) { "High" } elseif ($GPOCount -gt 500) { "Review" } else { "OK" }
                 Description = "Total Group Policy Objects in domain"
                 Remediation = if ($GPOCount -gt 500) { "Review GPO structure for consolidation" } else { "GPO count is within reasonable limits" }
-            })
-            
-            $QuotaAnalysis.Add([PSCustomObject]@{
-                Category = "9. Group Policy Objects"
-                Subcategory = "9.1 GPO Statistics"
-                Component = "9.1.2 LargeDescriptionGPOs → GPOs with Long Descriptions"
-                CurrentValue = if ($LargeGPOs) { "$($LargeGPOs.Count) GPOs" } else { "0 GPOs" }
-                RecommendedValue = "Keep descriptions concise"
-                Status = if ($LargeGPOs -and $LargeGPOs.Count -gt 10) { "Review" } else { "OK" }
-                Description = "GPOs with descriptions > 500 characters"
-                Remediation = if ($LargeGPOs -and $LargeGPOs.Count -gt 10) { "Review GPO descriptions for clarity" } else { "GPO descriptions are reasonably sized" }
             })
         }
 
@@ -5279,7 +5316,7 @@ Function Get-FSMORoles {
             Type = $msgTable.ForestWide
             Server = $Forest.SchemaMaster
             Domain = $Forest.Name
-            Status = if (Test-Connection -ComputerName $Forest.SchemaMaster -Count 1 -Quiet) { $msgTable.Online } else { $msgTable.Offline }
+            Status = if (Test-ADServerOnline -ComputerName $Forest.SchemaMaster) { $msgTable.Online } else { $msgTable.Offline }
             Description = $msgTable.SchemaDesc
         })
 
@@ -5288,7 +5325,7 @@ Function Get-FSMORoles {
             Type = $msgTable.ForestWide
             Server = $Forest.DomainNamingMaster
             Domain = $Forest.Name
-            Status = if (Test-Connection -ComputerName $Forest.DomainNamingMaster -Count 1 -Quiet) { $msgTable.Online } else { $msgTable.Offline }
+            Status = if (Test-ADServerOnline -ComputerName $Forest.DomainNamingMaster) { $msgTable.Online } else { $msgTable.Offline }
             Description = $msgTable.DomainNamingDesc
         })
         
@@ -5298,7 +5335,7 @@ Function Get-FSMORoles {
             Type = $msgTable.DomainSpecific
             Server = $Domain.PDCEmulator
             Domain = $Domain.Name
-            Status = if (Test-Connection -ComputerName $Domain.PDCEmulator -Count 1 -Quiet) { $msgTable.Online } else { $msgTable.Offline }
+            Status = if (Test-ADServerOnline -ComputerName $Domain.PDCEmulator) { $msgTable.Online } else { $msgTable.Offline }
             Description = $msgTable.PDCDesc
         })
 
@@ -5307,7 +5344,7 @@ Function Get-FSMORoles {
             Type = $msgTable.DomainSpecific
             Server = $Domain.RIDMaster
             Domain = $Domain.Name
-            Status = if (Test-Connection -ComputerName $Domain.RIDMaster -Count 1 -Quiet) { $msgTable.Online } else { $msgTable.Offline }
+            Status = if (Test-ADServerOnline -ComputerName $Domain.RIDMaster) { $msgTable.Online } else { $msgTable.Offline }
             Description = $msgTable.RIDDesc
         })
 
@@ -5316,7 +5353,7 @@ Function Get-FSMORoles {
             Type = $msgTable.DomainSpecific
             Server = $Domain.InfrastructureMaster
             Domain = $Domain.Name
-            Status = if (Test-Connection -ComputerName $Domain.InfrastructureMaster -Count 1 -Quiet) { $msgTable.Online } else { $msgTable.Offline }
+            Status = if (Test-ADServerOnline -ComputerName $Domain.InfrastructureMaster) { $msgTable.Online } else { $msgTable.Offline }
             Description = $msgTable.InfraDesc
         })
         
@@ -5387,7 +5424,7 @@ Function Get-DomainControllerStatus {
             }))
 
             # PDC Emulator Check
-            $pdcStatus = Test-Connection -ComputerName $Domain.PDCEmulator -Count 1 -Quiet -ErrorAction SilentlyContinue
+            $pdcStatus = Test-ADServerOnline -ComputerName $Domain.PDCEmulator
             $ADHealthReport.Add([PSCustomObject]@{
                 Category = "Domain Information"
                 Parameter = "PDC Emulator"
@@ -5421,7 +5458,7 @@ Function Get-DomainControllerStatus {
 
             foreach ($DC in $DCs) {
                 # Connectivity Test
-                $pingTest = Test-Connection -ComputerName $DC.HostName -Count 1 -Quiet -ErrorAction SilentlyContinue
+                $pingTest = Test-ADServerOnline -ComputerName $DC.HostName
                 $ADHealthReport.Add([PSCustomObject]@{
                     Category = "Domain Controllers"
                     Parameter = "DC Connectivity"
@@ -5469,7 +5506,7 @@ Function Get-DomainControllerStatus {
                 Category = "FSMO Roles"
                 Parameter = "Schema Master"
                 Value = $Forest.SchemaMaster
-                Status = if (Test-Connection -ComputerName $Forest.SchemaMaster -Count 1 -Quiet -ErrorAction SilentlyContinue) { "OK" } else { "Critical" }
+                Status = if (Test-ADServerOnline -ComputerName $Forest.SchemaMaster) { "OK" } else { "Critical" }
                 Details = "Forest-wide FSMO role"
             })
 
@@ -5477,7 +5514,7 @@ Function Get-DomainControllerStatus {
                 Category = "FSMO Roles"
                 Parameter = "Domain Naming Master"
                 Value = $Forest.DomainNamingMaster
-                Status = if (Test-Connection -ComputerName $Forest.DomainNamingMaster -Count 1 -Quiet -ErrorAction SilentlyContinue) { "OK" } else { "Critical" }
+                Status = if (Test-ADServerOnline -ComputerName $Forest.DomainNamingMaster) { "OK" } else { "Critical" }
                 Details = "Forest-wide FSMO role"
             })
 
@@ -5485,7 +5522,7 @@ Function Get-DomainControllerStatus {
                 Category = "FSMO Roles"
                 Parameter = "PDC Emulator"
                 Value = $Domain.PDCEmulator
-                Status = if (Test-Connection -ComputerName $Domain.PDCEmulator -Count 1 -Quiet -ErrorAction SilentlyContinue) { "OK" } else { "Critical" }
+                Status = if (Test-ADServerOnline -ComputerName $Domain.PDCEmulator) { "OK" } else { "Critical" }
                 Details = "Domain-wide role for time sync and password changes"
             })
 
@@ -5493,7 +5530,7 @@ Function Get-DomainControllerStatus {
                 Category = "FSMO Roles"
                 Parameter = "RID Master"
                 Value = $Domain.RIDMaster
-                Status = if (Test-Connection -ComputerName $Domain.RIDMaster -Count 1 -Quiet -ErrorAction SilentlyContinue) { "OK" } else { "Critical" }
+                Status = if (Test-ADServerOnline -ComputerName $Domain.RIDMaster) { "OK" } else { "Critical" }
                 Details = "Manages RID pool assignments"
             })
 
@@ -5501,7 +5538,7 @@ Function Get-DomainControllerStatus {
                 Category = "FSMO Roles"
                 Parameter = "Infrastructure Master"
                 Value = $Domain.InfrastructureMaster
-                Status = if (Test-Connection -ComputerName $Domain.InfrastructureMaster -Count 1 -Quiet -ErrorAction SilentlyContinue) { "OK" } else { "Critical" }
+                Status = if (Test-ADServerOnline -ComputerName $Domain.InfrastructureMaster) { "OK" } else { "Critical" }
                 Details = "Manages cross-domain object references"
             })
         }
@@ -6332,7 +6369,7 @@ Function Get-GuestAccountStatus {
             return @([PSCustomObject]@{
                 AccountName = "No Guest Account"
                 Status = "Not Found"
-                SecurityRisk = "Low"
+                RiskLevel = "Low"
                 Recommendation = "Guest account not present in domain (good security practice)"
             })
         }
@@ -6351,14 +6388,16 @@ Function Get-GuestAccountStatus {
             
             if ($guest.PasswordNeverExpires) {
                 $risks.Add("Password never expires")
-                if ($riskLevel -ne "High") { $riskLevel = "Medium" }
-                $recommendations.Add("Set password expiration")
+                if ($guest.Enabled) { $recommendations.Add("Set password expiration") }
             }
             
             if ($guest.PasswordNotRequired) {
                 $risks.Add("Password not required")
-                $riskLevel = "Critical"
-                $recommendations.Add("Enforce password requirement")
+                # Standardzustand des Gastkontos - nur bei aktivem Konto ein Risiko
+                if ($guest.Enabled) {
+                    $riskLevel = "Critical"
+                    $recommendations.Add("Enforce password requirement")
+                }
             }
             
             if ($guest.LastLogonDate -and $guest.LastLogonDate -gt (Get-Date).AddDays(-30)) {
@@ -6439,8 +6478,8 @@ Function Get-UsersByDepartment {
                 Enabled = $null
                 LastLogonDate = $null
                 DeptUserCount = $deptGroup.Count
-                DeptEnabledCount = if ($deptName -eq "(No Department)") { $null } else { @($deptGroup.Group | Where-Object { $_.Enabled }).Count }
-                DeptActiveCount = if ($deptName -eq "(No Department)") { $null } else { @($deptGroup.Group | Where-Object { $_.LastLogonDate -gt (Get-Date).AddDays(-30) }).Count }
+                DeptEnabledCount = @($deptGroup.Group | Where-Object { $_.Enabled }).Count
+                DeptActiveCount = @($deptGroup.Group | Where-Object { $_.LastLogonDate -gt (Get-Date).AddDays(-30) }).Count
                 ActivityStatus = ""
             }
             
@@ -6618,13 +6657,17 @@ Function Get-EmptyGroups {
         Write-ADReportLog -Message "Analyzing empty groups..." -Type Info -Terminal
         $Groups = Get-ADGroup -Filter * -Properties Members, Name, GroupCategory, GroupScope, Description, whenCreated, whenChanged -ErrorAction Stop
         
-        $EmptyGroups = $Groups | Where-Object { 
-            # Prüfe sowohl direkte Members als auch über Get-ADGroupMember
-            $_.Members.Count -eq 0 -and 
-            @(Get-ADGroupMember -Identity $_.DistinguishedName -ErrorAction SilentlyContinue).Count -eq 0
+        # Primäre Gruppen (z.B. Domänen-Benutzer) stehen nicht im Attribut member - eine Abfrage statt Get-ADGroupMember je Gruppe
+        $primaryRids = [System.Collections.Generic.HashSet[string]]::new()
+        foreach ($account in @(Get-ADObject -LDAPFilter '(primaryGroupID=*)' -Properties primaryGroupID -ErrorAction Stop)) { [void]$primaryRids.Add([string]$account.primaryGroupID) }
+        $EmptyGroups = $Groups | Where-Object {
+            $_.Members.Count -eq 0 -and
+            -not ([string]$_.SID -like 'S-1-5-21-*' -and $primaryRids.Contains(([string]$_.SID -split '-')[-1]))
         }
         
         $Results = @(foreach ($group in $EmptyGroups) {
+            # Vordefinierte Gruppen (BUILTIN bzw. RID unter 1000) lassen sich nicht löschen und sind oft bewusst leer
+            $isBuiltIn = [string]$group.SID -like 'S-1-5-32-*' -or [string]$group.SID -match '^S-1-5-21-.+-\d{3}$'
             $ageInDays = if ($group.whenCreated) { (New-TimeSpan -Start $group.whenCreated -End (Get-Date)).Days } else { 0 }
             
             [PSCustomObject]@{
@@ -6636,7 +6679,7 @@ Function Get-EmptyGroups {
                 WhenChanged = $group.whenChanged
                 AgeInDays = $ageInDays
                 MemberCount = 0
-                CleanupRecommended = if ($ageInDays -gt 90 -and [string]::IsNullOrWhiteSpace($group.Description)) { "Yes" } else { "Review" }
+                CleanupRecommended = if ($isBuiltIn) { "No (built-in group)" } elseif ($ageInDays -gt 90 -and [string]::IsNullOrWhiteSpace($group.Description)) { "Yes" } else { "Review" }
             }
         })
         
@@ -6724,33 +6767,33 @@ Function Get-NestedGroups {
             }
         }
         
-        # Calculate nesting levels and tree structure
-        function Get-GroupLevel($groupName, $visited = @()) {
+        # Eine Gruppe liegt auf einem Zirkelbezug, wenn sie über ihre übergeordneten Gruppen wieder sich selbst erreicht
+        function Test-GroupCycle($groupName) {
+            $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+            $queue = [System.Collections.Generic.Queue[string]]::new()
+            foreach ($parent in $GroupHierarchy[$groupName].Parents) { if ($seen.Add($parent)) { $queue.Enqueue($parent) } }
+            while ($queue.Count -gt 0) {
+                $current = $queue.Dequeue()
+                if ($current -eq $groupName) { return $true }
+                foreach ($parent in $GroupHierarchy[$current].Parents) { if ($seen.Add($parent)) { $queue.Enqueue($parent) } }
+            }
+            return $false
+        }
+        
+        # Verschachtelungstiefe. Gruppen auf einem Zirkelbezug erhalten 999; darunter liegende Gruppen zählen ab dort neu,
+        # sie sind selbst nicht zirkulär
+        function Get-GroupLevel($groupName) {
             if ($LevelCache.ContainsKey($groupName)) { return $LevelCache[$groupName] }
-            if ($visited -contains $groupName) {
-                return 999  # Circular reference detected
-            }
-            
-            $visited += $groupName
             $parents = $GroupHierarchy[$groupName].Parents
-            
-            if ($parents.Count -eq 0) {
-                return 0  # Root level
-            }
+            if ($parents.Count -eq 0) { $LevelCache[$groupName] = 0; return 0 }
+            if (Test-GroupCycle $groupName) { $LevelCache[$groupName] = 999; return 999 }
             
             $maxParentLevel = 0
             foreach ($parent in $parents) {
-                if ($GroupHierarchy.ContainsKey($parent)) {
-                    $parentLevel = Get-GroupLevel $parent $visited
-                    if ($parentLevel -gt $maxParentLevel) {
-                        $maxParentLevel = $parentLevel
-                    }
-                    if ($maxParentLevel -ge 999) { break }
-                }
+                $parentLevel = Get-GroupLevel $parent
+                if ($parentLevel -ne 999 -and $parentLevel -gt $maxParentLevel) { $maxParentLevel = $parentLevel }
             }
-            
-            # Zirkelbezug weiterreichen; auch dieses Ergebnis merken, sonst wächst der Aufwand exponentiell
-            $LevelCache[$groupName] = if ($maxParentLevel -ge 999) { 999 } else { $maxParentLevel + 1 }
+            $LevelCache[$groupName] = $maxParentLevel + 1
             return $LevelCache[$groupName]
         }
         
@@ -6858,7 +6901,7 @@ Function Get-NestedGroups {
                 # Format when created
                 $whenCreatedFormatted = ""
                 if ($group.whenCreated) { 
-                    $whenCreatedFormatted = $group.whenCreated.ToString("dd.MM.yyyy HH:mm") 
+                    $whenCreatedFormatted = $group.whenCreated.ToString("yyyy-MM-dd HH:mm") 
                 } else { 
                     $whenCreatedFormatted = "Unknown" 
                 }
@@ -7163,7 +7206,7 @@ Function Get-CompromiseIndicators {
                 Where-Object { 
                     $null -ne $_.LastLogonDate -and
                     $_.LastLogonDate -is [datetime] -and
-                    ($_.LastLogonDate.Hour -lt 6 -or $_.LastLogonDate.Hour -gt 20) -and
+                    ($_.LastLogonDate.Hour -lt 6 -or $_.LastLogonDate.Hour -ge 20) -and
                     $_.LastLogonDate -gt (Get-Date).AddDays(-30) -and  # Only recent after-hours logins
                     $_.SamAccountName -notin $ProcessedAccounts
                 }
@@ -7172,7 +7215,7 @@ Function Get-CompromiseIndicators {
                 foreach ($user in $AfterHoursLogons) {
                     $ProcessedAccounts.AddRange(@($user.SamAccountName))
                     $lastLogonStr = if ($null -ne $user.LastLogonDate) { $user.LastLogonDate.ToString("yyyy-MM-dd HH:mm:ss") } else { "Unknown" }
-                    $riskLevel = if ($user.LastLogonDate.Hour -lt 3 -or $user.LastLogonDate.Hour -ge 23) { "High" } else { "Medium" }
+                    $riskLevel = if ($user.LastLogonDate.Hour -lt 3 -or $user.LastLogonDate.Hour -ge 23) { "Medium" } else { "Low" }
                     
                     $Results.Add([PSCustomObject]@{
                         TreeStructure = "🔍 COMPROMISE INDICATORS ANALYSIS ► 🕒 Unusual Login Times ► $($user.SamAccountName)"
@@ -7182,7 +7225,7 @@ Function Get-CompromiseIndicators {
                         Details = "Login at: $lastLogonStr (outside business hours 06:00-20:00)"
                         Severity = $riskLevel
                         RiskLevel = $riskLevel
-                        SecurityImpact = "Potential unauthorized access or compromised credentials"
+                        SecurityImpact = "Hint only: lastLogonTimestamp also covers services, scheduled tasks and synchronisation"
                         Recommendation = "Verify login legitimacy with user and review access logs for additional suspicious activity"
                         ComplianceNote = "Monitor for patterns of after-hours access"
                         Timestamp = $lastLogonStr
@@ -7195,8 +7238,8 @@ Function Get-CompromiseIndicators {
                     DisplayName = "Clean - No After-Hours Logins"
                     IndicatorType = "Login Time Analysis"
                     Details = "No after-hours login activity detected in the last 30 days"
-                    Severity = "Low"
-                    RiskLevel = "Low"
+                    Severity = "Info"
+                    RiskLevel = "Info"
                     SecurityImpact = "No security concerns identified"
                     Recommendation = "Continue monitoring login patterns"
                     ComplianceNote = "Good - No unusual login times detected"
@@ -7244,8 +7287,8 @@ Function Get-CompromiseIndicators {
                     DisplayName = "Clean - No Excessive Failed Logins"
                     IndicatorType = "Failed Login Analysis"
                     Details = "No accounts with excessive failed login attempts (>5) detected"
-                    Severity = "Low"
-                    RiskLevel = "Low"
+                    Severity = "Info"
+                    RiskLevel = "Info"
                     SecurityImpact = "No brute force indicators identified"
                     Recommendation = "Continue monitoring failed login patterns"
                     ComplianceNote = "Good - No excessive failed login attempts"
@@ -7294,8 +7337,8 @@ Function Get-CompromiseIndicators {
                     DisplayName = "Clean - No Suspicious Password Changes"
                     IndicatorType = "Password Change Analysis"
                     Details = "No suspicious password change patterns detected"
-                    Severity = "Low"
-                    RiskLevel = "Low"
+                    Severity = "Info"
+                    RiskLevel = "Info"
                     SecurityImpact = "No unauthorized password changes identified"
                     Recommendation = "Continue monitoring password change patterns"
                     ComplianceNote = "Good - No suspicious password activity"
@@ -7342,11 +7385,11 @@ Function Get-CompromiseIndicators {
                     DisplayName = "No Recent Service Account Activity"
                     IndicatorType = "Service Account Analysis"
                     Details = "No service account logons in the last 7 days"
-                    Severity = "Low"
-                    RiskLevel = "Low"
-                    SecurityImpact = "Service accounts are being used appropriately"
+                    Severity = "Info"
+                    RiskLevel = "Info"
+                    SecurityImpact = "No activity to review"
                     Recommendation = "Continue monitoring service account usage"
-                    ComplianceNote = "Good - Service accounts not used interactively"
+                    ComplianceNote = "Check whether these service accounts are still needed"
                     Timestamp = (Get-Date -Format "yyyy-MM-dd HH:mm:ss")
                 })
             }
@@ -7357,50 +7400,23 @@ Function Get-CompromiseIndicators {
         # 5. Recently created privileged accounts
         try {
             Write-ADReportLog -Message "Analyzing recently created privileged accounts..." -Type Info
-            $RecentPrivilegedAccounts = [System.Collections.Generic.List[object]]::new()
-            
-            # Check for recently created accounts in privileged groups (German and English names)
-            $PrivilegedGroupNames = @(
-                "Domain Admins", "Domänen-Admins",
-                "Enterprise Admins", "Organisations-Admins", 
-                "Schema Admins", "Schema-Admins",
-                "Administrators", "Administratoren",
-                "Account Operators", "Konten-Operatoren",
-                "Backup Operators", "Sicherungs-Operatoren",
-                "Server Operators", "Server-Operatoren",
-                "Print Operators", "Druck-Operatoren"
-            )
-            
-            $ProcessedAccounts.Clear()
-            foreach ($groupName in $PrivilegedGroupNames) {
+            # Mitglieder über SIDs und verschachtelte Gruppen (sprachunabhängig); Abschnitt 6 nutzt dieselbe Liste
+            $PrivilegedAccounts = [System.Collections.Generic.List[object]]::new()
+            foreach ($entry in (Get-EasyADPrivilegedMembers).GetEnumerator()) {
+                if ($entry.Value.Object.ObjectClass -ne 'user') { continue }
                 try {
-                    $group = Get-ADGroup -Filter "Name -eq '$groupName'" -ErrorAction SilentlyContinue
-                    if ($group) {
-                        $members = Get-ADGroupMember -Identity $group -Recursive -ErrorAction SilentlyContinue | 
-                            Where-Object { $_.objectClass -eq "user" }
-                        
-                        foreach ($member in $members) {
-                            try {
-                                if ($member.SamAccountName -notin $ProcessedAccounts) {
-                                    $user = Get-ADUser -Identity $member.SamAccountName -Properties whenCreated, DisplayName -ErrorAction SilentlyContinue
-                                    if ($user -and $user.whenCreated -gt (Get-Date).AddDays(-30)) {
-                                        $ProcessedAccounts.AddRange(@($user.SamAccountName))
-                                        $RecentPrivilegedAccounts.Add([PSCustomObject]@{
-                                            User = $user
-                                            Group = $group.Name
-                                            Created = $user.whenCreated
-                                        })
-                                    }
-                                }
-                            } catch {
-                                # Continue with next member
-                            }
-                        }
-                    }
+                    $user = Get-ADUser -Identity ([string]$entry.Key) -Properties whenCreated, DisplayName, LastLogonDate -ErrorAction Stop
+                    $PrivilegedAccounts.Add([PSCustomObject]@{
+                        User = $user
+                        Group = @($entry.Value.Groups | Select-Object -Unique) -join ", "
+                        Created = $user.whenCreated
+                        LastLogon = $user.LastLogonDate
+                    })
                 } catch {
-                    # Continue with next group
+                    Write-ADReportLog -Message "Privileged account '$($entry.Key)' could not be read: $($_.Exception.Message)" -Type Warning
                 }
             }
+            $RecentPrivilegedAccounts = @($PrivilegedAccounts | Where-Object { $_.Created -gt (Get-Date).AddDays(-30) })
             
             if ($RecentPrivilegedAccounts) {
                 foreach ($account in $RecentPrivilegedAccounts) {
@@ -7410,7 +7426,7 @@ Function Get-CompromiseIndicators {
                         AccountName = $account.User.SamAccountName
                         DisplayName = $(if ($account.User.DisplayName) { $account.User.DisplayName } else { $account.User.SamAccountName })
                         IndicatorType = "Recently Created Privileged Account"
-                        Details = "Created $daysOld days ago and added to '$($account.Group)' group"
+                        Details = "Created $daysOld days ago and member of '$($account.Group)'"
                         Severity = "Medium"
                         RiskLevel = "Medium"
                         SecurityImpact = "New privileged accounts require verification and monitoring"
@@ -7426,8 +7442,8 @@ Function Get-CompromiseIndicators {
                     DisplayName = "Clean - No Recent Privileged Accounts"
                     IndicatorType = "Privileged Account Analysis"
                     Details = "No recently created privileged accounts detected in the last 30 days"
-                    Severity = "Low"
-                    RiskLevel = "Low"
+                    Severity = "Info"
+                    RiskLevel = "Info"
                     SecurityImpact = "No unexpected privileged account creation"
                     Recommendation = "Continue monitoring privileged account creation"
                     ComplianceNote = "Good - No unauthorized privileged account creation"
@@ -7441,48 +7457,21 @@ Function Get-CompromiseIndicators {
         # 6. Dormant accounts with privileges (Trimarc recommendation)
         try {
             Write-ADReportLog -Message "Analyzing dormant privileged accounts..." -Type Info
-            $DormantPrivilegedAccounts = [System.Collections.Generic.List[object]]::new()
-            
-            $ProcessedAccounts.Clear()
-            foreach ($groupName in $PrivilegedGroupNames) {
-                try {
-                    $group = Get-ADGroup -Filter "Name -eq '$groupName'" -ErrorAction SilentlyContinue
-                    if ($group) {
-                        $members = Get-ADGroupMember -Identity $group -Recursive -ErrorAction SilentlyContinue | 
-                            Where-Object { $_.objectClass -eq "user" }
-                        
-                        foreach ($member in $members) {
-                            try {
-                                if ($member.SamAccountName -notin $ProcessedAccounts) {
-                                    $user = Get-ADUser -Identity $member.SamAccountName -Properties LastLogonDate, DisplayName, PasswordLastSet -ErrorAction SilentlyContinue
-                                    if ($user -and (($null -eq $user.LastLogonDate) -or ($user.LastLogonDate -lt (Get-Date).AddDays(-90)))) {
-                                        $ProcessedAccounts.AddRange(@($user.SamAccountName))
-                                        $DormantPrivilegedAccounts.Add([PSCustomObject]@{
-                                            User = $user
-                                            Group = $group.Name
-                                            LastLogon = $user.LastLogonDate
-                                        })
-                                    }
-                                }
-                            } catch {
-                                # Continue with next member
-                            }
-                        }
-                    }
-                } catch {
-                    # Continue with next group
-                }
-            }
+            # Deaktivierte Konten (auch krbtgt) können sich nicht anmelden; neue Konten gelten erst nach 90 Tagen als ungenutzt
+            $DormantPrivilegedAccounts = @($PrivilegedAccounts | Where-Object {
+                $lastUse = if ($_.LastLogon) { $_.LastLogon } else { $_.Created }
+                $_.User.Enabled -and $lastUse -lt (Get-Date).AddDays(-90)
+            })
             
             if ($DormantPrivilegedAccounts) {
                 foreach ($account in $DormantPrivilegedAccounts) {
-                    $daysSinceLogon = if ($account.LastLogon) { [math]::Round(((Get-Date) - $account.LastLogon).TotalDays) } else { "Never" }
+                    $daysSinceLogon = if ($account.LastLogon) { "$([math]::Round(((Get-Date) - $account.LastLogon).TotalDays)) days ago" } else { "never" }
                     $Results.Add([PSCustomObject]@{
                         TreeStructure = "🔍 COMPROMISE INDICATORS ANALYSIS ► 💤 Dormant Privileged Accounts ► $($account.User.SamAccountName)"
                         AccountName = $account.User.SamAccountName
                         DisplayName = $(if ($account.User.DisplayName) { $account.User.DisplayName } else { $account.User.SamAccountName })
                         IndicatorType = "Dormant Privileged Account"
-                        Details = "Privileged account in '$($account.Group)' - Last logon: $daysSinceLogon days ago"
+                        Details = "Privileged account in '$($account.Group)' - Last logon: $daysSinceLogon"
                         Severity = "High"
                         RiskLevel = "High"
                         SecurityImpact = "Dormant privileged accounts pose security risks if compromised"
@@ -7498,8 +7487,8 @@ Function Get-CompromiseIndicators {
                     DisplayName = "Clean - No Dormant Privileged Accounts"
                     IndicatorType = "Dormant Account Analysis"
                     Details = "All privileged accounts show recent activity"
-                    Severity = "Low"
-                    RiskLevel = "Low"
+                    Severity = "Info"
+                    RiskLevel = "Info"
                     SecurityImpact = "Privileged accounts are being actively used"
                     Recommendation = "Continue monitoring privileged account usage"
                     ComplianceNote = "Good - No dormant privileged accounts found"
@@ -7526,13 +7515,13 @@ Function Get-CompromiseIndicators {
                 foreach ($user in $OldPasswordAccounts) {
                     $ProcessedAccounts.AddRange(@($user.SamAccountName))
                     $daysOld = [math]::Round(((Get-Date) - $user.PasswordLastSet).TotalDays)
-                    $riskLevel = if ($daysOld -gt 730) { "Critical" } elseif ($daysOld -gt 365) { "High" } else { "Medium" }
+                    $riskLevel = if ($daysOld -gt 730) { "Medium" } else { "Low" }  # Ein altes Kennwort ist ein Hygienethema, kein Indiz für eine Kompromittierung
                     
                     $Results.Add([PSCustomObject]@{
                         TreeStructure = "🔍 COMPROMISE INDICATORS ANALYSIS ► 🗓️ Old Passwords ► $($user.SamAccountName)"
                         AccountName = $user.SamAccountName
                         DisplayName = $(if ($user.DisplayName) { $user.DisplayName } else { $user.SamAccountName })
-                        IndicatorType = "Extremely Old Password"
+                        IndicatorType = "Old Password"
                         Details = "Password is $daysOld days old (last changed: $($user.PasswordLastSet.ToString('yyyy-MM-dd')))"
                         Severity = $riskLevel
                         RiskLevel = $riskLevel
@@ -7549,8 +7538,8 @@ Function Get-CompromiseIndicators {
                     DisplayName = "Clean - No Extremely Old Passwords"
                     IndicatorType = "Password Age Analysis"
                     Details = "No passwords older than 1 year detected"
-                    Severity = "Low"
-                    RiskLevel = "Low"
+                    Severity = "Info"
+                    RiskLevel = "Info"
                     SecurityImpact = "Password policies appear to be working effectively"
                     Recommendation = "Continue monitoring password ages and enforcing policies"
                     ComplianceNote = "Good - No extremely old passwords found"
@@ -7570,15 +7559,16 @@ Function Get-CompromiseIndicators {
             
             if ($ReversibleEncryptionAccounts) {
                 foreach ($user in $ReversibleEncryptionAccounts) {
+                    $riskLevel = if ($user.Enabled) { "Critical" } else { "Low" }
                     $ProcessedAccounts.AddRange(@($user.SamAccountName))
                     $Results.Add([PSCustomObject]@{
                         TreeStructure = "🔍 COMPROMISE INDICATORS ANALYSIS ► 🔓 Reversible Encryption ► $($user.SamAccountName)"
                         AccountName = $user.SamAccountName
                         DisplayName = $(if ($user.DisplayName) { $user.DisplayName } else { $user.SamAccountName })
                         IndicatorType = "Reversible Password Encryption"
-                        Details = "Account has reversible password encryption enabled - passwords stored in cleartext equivalent"
-                        Severity = "Critical"
-                        RiskLevel = "Critical"
+                        Details = "Account has reversible password encryption enabled - passwords stored in cleartext equivalent$(if (-not $user.Enabled) { ' (account disabled)' })"
+                        Severity = $riskLevel
+                        RiskLevel = $riskLevel
                         SecurityImpact = "Password can be easily retrieved in cleartext format"
                         Recommendation = "Disable reversible encryption immediately and force password change"
                         ComplianceNote = "Reversible encryption violates security best practices"
@@ -7592,8 +7582,8 @@ Function Get-CompromiseIndicators {
                     DisplayName = "Clean - No Reversible Encryption"
                     IndicatorType = "Encryption Analysis"
                     Details = "No accounts with reversible password encryption detected"
-                    Severity = "Low"
-                    RiskLevel = "Low"
+                    Severity = "Info"
+                    RiskLevel = "Info"
                     SecurityImpact = "Password storage security is appropriate"
                     Recommendation = "Continue monitoring for reversible encryption settings"
                     ComplianceNote = "Good - No reversible encryption found"
@@ -7671,9 +7661,11 @@ Function Get-SecurityDashboard {
         
         # 1. Password Security
         $allUsers = @(Get-ADUser -Filter * -Properties PasswordLastSet, LastLogonDate, PasswordNeverExpires, userAccountControl -ErrorAction Stop)
+        # Kennzahlen beziehen sich auf aktive Konten - deaktivierte würden den Score in beide Richtungen verfälschen
+        $allUsers = @($allUsers | Where-Object { $_.Enabled })
         $TotalUsers = $allUsers.Count
         $PasswordNeverExpires = @($allUsers | Where-Object { $_.PasswordNeverExpires }).Count
-        $ExpiredPasswords = (Search-ADAccount -PasswordExpired -UsersOnly -ErrorAction SilentlyContinue | Measure-Object).Count  # PasswordExpired ist berechnet und nicht filterbar
+        $ExpiredPasswords = (Search-ADAccount -PasswordExpired -UsersOnly -ErrorAction SilentlyContinue | Where-Object { $_.Enabled } | Measure-Object).Count  # PasswordExpired ist berechnet und nicht filterbar
         $ReversibleEncryption = @($allUsers | Where-Object { [int64]$_.userAccountControl -band 0x80 }).Count
         $PasswordNotRequired = @($allUsers | Where-Object { [int64]$_.userAccountControl -band 0x20 }).Count
         
@@ -7703,7 +7695,7 @@ Function Get-SecurityDashboard {
         })
         
         # 2. Account Security
-        $LockedUsers = (Search-ADAccount -LockedOut -UsersOnly -ErrorAction SilentlyContinue | Measure-Object).Count
+        $LockedUsers = (Search-ADAccount -LockedOut -UsersOnly -ErrorAction SilentlyContinue | Where-Object { $_.Enabled } | Measure-Object).Count
         $InactiveUsers = @($allUsers | Where-Object { $_.Enabled -and $_.LastLogonDate -and $_.LastLogonDate -lt (Get-Date).AddDays(-90) }).Count
         $KerberosDESUsers = @($allUsers | Where-Object { [int64]$_.userAccountControl -band 0x200000 }).Count
         $SmartcardNotRequired = @($allUsers | Where-Object { $_.Enabled -and -not ([int64]$_.userAccountControl -band 0x40000) }).Count
@@ -7924,7 +7916,7 @@ Function Get-DSGVOComplianceReport {
             $passwordAge = if ($user.PasswordLastSet) {
                 (New-TimeSpan -Start $user.PasswordLastSet -End (Get-Date)).Days
             } else {
-                999
+                $null
             }
             
             # Berechne Account-Alter
@@ -7938,8 +7930,10 @@ Function Get-DSGVOComplianceReport {
             $daysSinceLastLogon = if ($user.LastLogonDate) {
                 (New-TimeSpan -Start $user.LastLogonDate -End (Get-Date)).Days
             } else {
-                999
+                $null
             }
+            # Nie angemeldet: Kontoalter zählt, sonst gälten frisch angelegte Konten als inaktiv
+            $inactiveDays = if ($null -ne $daysSinceLastLogon) { $daysSinceLastLogon } else { $accountAge }
             
             # Prüfe auf sensible Gruppenmitgliedschaften
             $sensitiveGroups = [System.Collections.Generic.List[object]]::new()
@@ -7965,13 +7959,13 @@ Function Get-DSGVOComplianceReport {
             $complianceScore = 100
             
             # Inaktive Accounts mit personenbezogenen Daten
-            if ($daysSinceLastLogon -gt 180 -and $hasPersonalData) {
+            if ($user.Enabled -and $inactiveDays -gt 180 -and $hasPersonalData) {
                 $complianceIssues.Add("Inaktiver Account (>180 Tage) mit personenbezogenen Daten")
                 $complianceScore -= 30
             }
             
             # Sehr alte Passwörter
-            if ($passwordAge -gt 365) {
+            if ($user.Enabled -and $null -ne $passwordAge -and $passwordAge -gt 365) {
                 $complianceIssues.Add("Passwort älter als 1 Jahr")
                 $complianceScore -= 20
             }
@@ -7989,10 +7983,11 @@ Function Get-DSGVOComplianceReport {
             }
             
             # Sensible Gruppen ohne aktuelle Aktivität
-            if ($sensitiveGroups.Count -gt 0 -and $daysSinceLastLogon -gt 90) {
+            if ($sensitiveGroups.Count -gt 0 -and $inactiveDays -gt 90) {
                 $complianceIssues.Add("Sensible Gruppenmitgliedschaft ohne aktuelle Aktivität")
                 $complianceScore -= 25
             }
+            $complianceScore = [Math]::Max(0, $complianceScore)
             
             $ComplianceResults.Add(([PSCustomObject]@{
                 UserName = $user.SamAccountName
@@ -8000,11 +7995,11 @@ Function Get-DSGVOComplianceReport {
                 Department = if ($user.Department) { $user.Department } else { "Nicht angegeben" }
                 Enabled = $user.Enabled
                 PersonalDataFields = if ($personalDataFields.Count -gt 0) { $personalDataFields -join ", " } else { "Keine" }
-                LastPasswordChange = if ($user.PasswordLastSet) { $user.PasswordLastSet.ToString("dd.MM.yyyy") } else { "Nie" }
-                PasswordAgeDays = $passwordAge
-                LastLogon = if ($user.LastLogonDate) { $user.LastLogonDate.ToString("dd.MM.yyyy") } else { "Nie" }
-                DaysSinceLastLogon = $daysSinceLastLogon
-                AccountCreated = if ($user.whenCreated) { $user.whenCreated.ToString("dd.MM.yyyy") } else { "Unbekannt" }
+                LastPasswordChange = if ($user.PasswordLastSet) { $user.PasswordLastSet.ToString("yyyy-MM-dd") } else { "Nie" }
+                PasswordAgeDays = if ($null -ne $passwordAge) { $passwordAge } else { "-" }
+                LastLogon = if ($user.LastLogonDate) { $user.LastLogonDate.ToString("yyyy-MM-dd") } else { "Nie" }
+                DaysSinceLastLogon = if ($null -ne $daysSinceLastLogon) { $daysSinceLastLogon } else { "-" }
+                AccountCreated = if ($user.whenCreated) { $user.whenCreated.ToString("yyyy-MM-dd") } else { "Unbekannt" }
                 AccountAgeDays = $accountAge
                 SensitiveGroups = if ($sensitiveGroups.Count -gt 0) { $sensitiveGroups -join ", " } else { "Keine" }
                 ComplianceScore = $complianceScore
@@ -8074,7 +8069,7 @@ Function Get-LoginTimeAnalysis {
                     UserName = $user.SamAccountName
                     DisplayName = $user.DisplayName
                     Department = if ($user.Department) { $user.Department } else { "Nicht angegeben" }
-                    LastLoginDate = $lastLogon.ToString("dd.MM.yyyy")
+                    LastLoginDate = $lastLogon.ToString("yyyy-MM-dd")
                     LastLoginTime = $lastLogon.ToString("HH:mm:ss")
                     DayOfWeek = $dayOfWeek.ToString()
                     HourOfDay = $hourOfDay
@@ -8266,7 +8261,7 @@ Function Get-GPOConflictAnalysis {
                 Value2 = "N/A"
                 Priority = "N/A"
                 AffectedOUs = "N/A"
-                Resolution = "Installiere RSAT-Tools: Install-WindowsFeature RSAT-AD-PowerShell"
+                Resolution = "Installiere RSAT-Tools: Install-WindowsFeature GPMC"
                 Recommendation = "RSAT-Tools für GPO-Analyse erforderlich"
             })
         }
@@ -8282,7 +8277,7 @@ Function Get-GPOConflictAnalysis {
         foreach ($gpo in $AllGPOs) {
             if ([string]$gpo.GpoStatus -eq "AllSettingsDisabled") { continue }
             try {
-                $gpoReport = [xml](Get-GPOReport -Guid $gpo.Id -ReportType Xml -ErrorAction Stop)
+                $gpoReport = [xml](Get-ADGpoReportXml -Gpo $gpo)
             } catch {
                 Write-ADReportLog -Message "Warnung: GPO $($gpo.DisplayName) konnte nicht analysiert werden" -Type Warning
                 continue
@@ -8364,7 +8359,8 @@ Function Get-GPOConflictAnalysis {
             }
         }
 
-        if ($Conflicts.Count -eq 0) {
+        $conflictCount = $Conflicts.Count
+        if ($conflictCount -eq 0) {
             $Conflicts.Add([PSCustomObject]@{
                 GPOName1 = "Keine Konflikte"
                 GPOName2 = "N/A"
@@ -8379,7 +8375,7 @@ Function Get-GPOConflictAnalysis {
             })
         }
         
-        Write-ADReportLog -Message "GPO-Konflikt Analyse abgeschlossen. $($Conflicts.Count) potentielle Konflikte gefunden." -Type Info
+        Write-ADReportLog -Message "GPO-Konflikt Analyse abgeschlossen. $conflictCount potentielle Konflikte gefunden." -Type Info
         return $Conflicts
         
     } catch {
@@ -8424,27 +8420,27 @@ Function Get-AccountCreationTimeline {
             $bulkCreation = $sameDayCount -gt 5
             
             $pattern = "Normal"
-            $suspicious = "Keine"
+            $hints = [System.Collections.Generic.List[string]]::new()
             
             if ($bulkCreation) {
                 $pattern = "Massen-Erstellung ($sameDayCount Objekte am gleichen Tag)"
                 if ($sameDayCount -gt 20) {
-                    $suspicious = "Sehr viele Objekte - Automatisierung oder Migration?"
+                    $hints.Add("Sehr viele Objekte - Automatisierung oder Migration?")
                 }
             }
             
             if ($objectType -eq "Benutzer" -and -not $obj.Department -and $obj.Enabled) {
-                $suspicious += " | Keine Abteilung zugewiesen"
+                $hints.Add("Keine Abteilung zugewiesen")
             }
             
             if ([string]::IsNullOrWhiteSpace($obj.Description) -and $objectType -ne "Computer") {
-                $suspicious += " | Keine Beschreibung"
+                $hints.Add("Keine Beschreibung")
             }
             
             $Timeline.Add([PSCustomObject]@{
                 AccountName = $obj.SamAccountName
                 DisplayName = if ($obj.DisplayName) { $obj.DisplayName } else { $obj.Name }
-                CreatedDate = $createdDate.ToString("dd.MM.yyyy")
+                CreatedDate = $createdDate.ToString("yyyy-MM-dd")
                 CreatedTime = $createdDate.ToString("HH:mm:ss")
                 CreatedBy = "N/A (Event-Log-Analyse erforderlich)"
                 CreatedFrom = "N/A (Event-Log-Analyse erforderlich)"
@@ -8454,9 +8450,9 @@ Function Get-AccountCreationTimeline {
                 BulkCreation = $bulkCreation
                 SameDayCount = $sameDayCount
                 Pattern = $pattern
-                SuspiciousIndicator = if ([string]::IsNullOrWhiteSpace($suspicious) -or $suspicious -eq "Keine") { "Keine" } else { $suspicious.TrimStart(" | ") }
+                SuspiciousIndicator = if ($hints.Count -eq 0) { "Keine" } else { $hints -join " | " }
                 DaysAgo = (New-TimeSpan -Start $createdDate -End (Get-Date)).Days
-                Recommendation = if ($bulkCreation -and $sameDayCount -gt 20) { "Massen-Erstellung prüfen" } elseif ($suspicious -ne "Keine") { "Attribute vervollständigen" } else { "OK" }
+                Recommendation = if ($bulkCreation -and $sameDayCount -gt 20) { "Massen-Erstellung prüfen" } elseif ($hints.Count -gt 0) { "Attribute vervollständigen" } else { "OK" }
             })
         }
         
@@ -8531,14 +8527,14 @@ Function Get-DeletedObjectsRecovery {
                     # Der Name gelöschter Objekte endet auf Zeilenumbruch + "DEL:<GUID>"
                     ObjectName = if ($obj.DisplayName) { $obj.DisplayName } else { ($obj.Name -replace '\s*DEL:[0-9a-f-]{36}$', '') }
                     ObjectType = $objectType
-                    DeletedDate = $deletedDate.ToString("dd.MM.yyyy HH:mm:ss")
+                    DeletedDate = $deletedDate.ToString("yyyy-MM-dd HH:mm:ss")
                     DeletedBy = "N/A (Event-Log erforderlich)"
                     OriginalOU = $originalOU
                     DaysDeleted = $daysDeleted
                     TombstoneLifetime = $TombstoneLifetime
                     DaysRemaining = if ($recoveryPossible) { $daysRemaining } else { 0 }
                     RecoveryPossible = if ($recoveryPossible) { "Ja" } else { "Nein - Tombstone abgelaufen" }
-                    Created = if ($obj.whenCreated) { $obj.whenCreated.ToString("dd.MM.yyyy") } else { "Unbekannt" }
+                    Created = if ($obj.whenCreated) { $obj.whenCreated.ToString("yyyy-MM-dd") } else { "Unbekannt" }
                     DistinguishedName = ($obj.DistinguishedName -replace '\\0ADEL:[0-9a-f-]{36}', '')
                     Recommendation = if ($recoveryPossible) { $(if ($recycleBin) { "Wiederherstellung mit Restore-ADObject möglich" } else { "Papierkorb nicht aktiv: Restore-ADObject stellt nur Kernattribute her (ohne Gruppenmitgliedschaften)" }) } else { "Wiederherstellung nicht mehr möglich" }
                 })
@@ -8615,7 +8611,7 @@ Function Get-ProxyAddressChanges {
                 }
                 
                 if ($hasMismatch) {
-                    $changeType = "Warnung"
+                    if ($changeType -ne "Fehler") { $changeType = "Warnung" }
                     $issues.Add("mail-Attribut stimmt nicht mit primärer SMTP überein")
                 }
                 
@@ -8629,7 +8625,7 @@ Function Get-ProxyAddressChanges {
                     DisplayName = $user.DisplayName
                     Department = if ($user.Department) { $user.Department } else { "Nicht angegeben" }
                     Enabled = $user.Enabled
-                    ChangeDate = if ($user.whenChanged) { $user.whenChanged.ToString("dd.MM.yyyy HH:mm:ss") } else { "Unbekannt" }
+                    ChangeDate = if ($user.whenChanged) { $user.whenChanged.ToString("yyyy-MM-dd HH:mm:ss") } else { "Unbekannt" }
                     ChangedBy = "N/A (Replication Metadata erforderlich)"
                     ChangeType = $changeType
                     PrimaryAddress = if ($primarySMTP) { $primarySMTP -replace "SMTP:", "" } else { "Keine" }
@@ -8969,16 +8965,11 @@ Function Get-GPOOverview {
         
         $Results = @(foreach ($gpo in $GPOs) {
             # GPO Links analysieren
+            $linkCount = "Unknown"
             try {
-                $gpoReport = Get-GPOReport -Guid $gpo.Id -ReportType Xml -ErrorAction SilentlyContinue
-                if ($gpoReport) {
-                    # Vereinfachte Link-Analyse
-                    $linkCount = @(([xml]$gpoReport).GPO.LinksTo | Where-Object { $_.SOMPath }).Count
-                } else {
-                    $linkCount = 0
-                }
+                $linkCount = @(([xml](Get-ADGpoReportXml -Gpo $gpo)).GPO.LinksTo | Where-Object { $_.SOMPath }).Count
             } catch {
-                $linkCount = 0
+                Write-ADReportLog -Message "GPO '$($gpo.DisplayName)' could not be read: $($_.Exception.Message)" -Type Warning
             }
             
             $ageInDays = if ($gpo.CreationTime) { (New-TimeSpan -Start $gpo.CreationTime -End (Get-Date)).Days } else { 0 }
@@ -8989,7 +8980,8 @@ Function Get-GPOOverview {
             $issues = [System.Collections.Generic.List[object]]::new()
             
             if ($daysSinceModification -gt 365) { $issues.Add("Not modified for over 1 year"); $healthStatus = "Review" }
-            if ($linkCount -eq 0) { $issues.Add("No links found"); $healthStatus = "Orphaned" }
+            if ($linkCount -is [string]) { $issues.Add("GPO report not readable - links unknown"); $healthStatus = "Review" }
+            elseif ($linkCount -eq 0) { $issues.Add("No links found"); $healthStatus = "Unlinked" }
             if ($gpo.GpoStatus -eq "AllSettingsDisabled") { $issues.Add("All settings disabled"); $healthStatus = "Disabled" }
             
             [PSCustomObject]@{
@@ -9346,7 +9338,10 @@ Function Get-GroupsWithoutOwners {
         $Groups = Get-ADGroup -Filter * -Properties ManagedBy, Description, GroupCategory, GroupScope, whenCreated, whenChanged, info, Members -ErrorAction Stop
         
         # Filtere Gruppen ohne ManagedBy
-        $UnmanagedGroups = $Groups | Where-Object { [string]::IsNullOrWhiteSpace($_.ManagedBy) }
+        # Vordefinierte Gruppen (BUILTIN bzw. RID unter 1000) haben ab Werk keinen Verwalter und sind kein Befund
+        $UnmanagedGroups = $Groups | Where-Object {
+            [string]::IsNullOrWhiteSpace($_.ManagedBy) -and [string]$_.SID -notlike 'S-1-5-32-*' -and [string]$_.SID -notmatch '^S-1-5-21-.+-\d{3}$'
+        }
         
         $Results = @(foreach ($group in $UnmanagedGroups) {
             # Prüfe Gruppengröße
@@ -9362,12 +9357,11 @@ Function Get-GroupsWithoutOwners {
             $riskFactors = [System.Collections.Generic.List[object]]::new()
             
             if ($group.GroupCategory -eq "Security") {
-                $riskLevel = "Medium"
                 $riskFactors.Add("Security group")
             }
             
             if ($memberCount -gt 50) {
-                if ($riskLevel -eq "Low") { $riskLevel = "Medium" }
+                $riskLevel = "Medium"
                 $riskFactors.Add("Large membership ($memberCount members)")
             }
             
@@ -9881,13 +9875,11 @@ Function Get-ComputersNeverLoggedOn {
             }
             
             if ($ageInDays -is [int] -and $ageInDays -gt 90) {
-                if ($riskLevel -eq "Low") { $riskLevel = "Medium" }
                 if ($computer.Enabled) { $riskLevel = "High" }
                 $recommendations += "Old unused computer account - consider deletion"
             }
             
             if ($ageInDays -is [int] -and $ageInDays -gt 180) {
-                $riskLevel = "High"
                 $recommendations = @("Delete unused computer account")
             }
             
@@ -10132,6 +10124,16 @@ Function Get-ServiceAccountsSPN {
                 }
             }
 
+            # krbtgt (SPN kadmin/changepw) gehört in den Golden-Ticket-Bericht; deaktivierte Konten erhalten keine Tickets
+            if ($isUser -and $account.ServicePrincipalName -contains 'kadmin/changepw') {
+                $riskScore = 0
+                $riskFactors.Clear()
+                $riskFactors.Add("Built-in Kerberos account - see golden ticket report")
+            } elseif ($additionalInfo.Enabled -eq $false) {
+                $riskScore = 0
+                $riskFactors.Add("Account disabled")
+            }
+
             # Calculate risk level as string
             $riskLevel = switch ($riskScore) {
                 { $_ -ge 5 } { "Critical"; break }
@@ -10261,7 +10263,7 @@ Function Get-ServiceAccountPasswordAge {
             # Calculate password age
             $daysSincePasswordChange = if ($account.PasswordLastSet) { 
                 [math]::Round((New-TimeSpan -Start $account.PasswordLastSet -End (Get-Date)).Days, 0)
-            } else { 9999 }
+            } else { $null }
 
             # Security risk assessment
             $securityRisks = [System.Collections.Generic.List[string]]@()
@@ -10275,15 +10277,14 @@ Function Get-ServiceAccountPasswordAge {
             if ($account.ServicePrincipalName.Count -gt 0) {
                 $securityRisks.Add("Kerberoasting risk (SPN)")
             }
-            if (-not $account.Enabled) {
-                $securityRisks.Add("Account disabled but configured")
-            }
             if (@($account.memberOf | Where-Object { $_ -in $privilegedGroupDNs }).Count -gt 0) {
                 $securityRisks.Add("High privileged group member")
             }
 
             # Risk assessment
-            $passwordStatus = if ($daysSincePasswordChange -gt 365) {
+            $passwordStatus = if (-not $account.PasswordLastSet) {
+                "Review"
+            } elseif ($daysSincePasswordChange -gt 365) {
                 "Critical"
             } elseif ($daysSincePasswordChange -gt 180) {
                 "Warning"
@@ -10303,13 +10304,20 @@ Function Get-ServiceAccountPasswordAge {
                 "Low"
             }
 
+            # Deaktivierte Konten sind nicht nutzbar, krbtgt steht im Golden-Ticket-Bericht
+            if (-not $account.Enabled) {
+                $securityRisk = "Low"
+                $passwordStatus = "Disabled"
+                $securityRisks.Add("Account disabled")
+            }
+
             [PSCustomObject]@{
                 Name = $account.Name
                 SamAccountName = $account.SamAccountName
                 Department = if ($account.Department) { $account.Department } else { "Not specified" }
                 Enabled = $account.Enabled
                 PasswordLastSet = if ($account.PasswordLastSet) { $account.PasswordLastSet } else { "Never" }
-                DaysSincePasswordChange = $daysSincePasswordChange
+                DaysSincePasswordChange = if ($null -ne $daysSincePasswordChange) { $daysSincePasswordChange } else { "-" }
                 PasswordStatus = $passwordStatus.ToString()
                 SecurityRisk = $securityRisk.ToString()
                 HasSPN = $account.ServicePrincipalName.Count -gt 0
@@ -10317,8 +10325,12 @@ Function Get-ServiceAccountPasswordAge {
                 LastLogonDate = if ($account.LastLogonDate) { $account.LastLogonDate } else { "Never" }
                 Created = $account.whenCreated
                 SecurityIssues = if ($securityRisks) { $securityRisks -join " | " } else { "None" }
-                Recommendation = if ($passwordStatus -eq "Critical") {
-                    "Immediate password rotation required"
+                Recommendation = if ($account.SamAccountName -eq "krbtgt") {
+                    "Never delete - built-in Kerberos account, see golden ticket report"
+                } elseif ($passwordStatus -eq "Disabled") {
+                    "Delete the account if it is no longer needed"
+                } elseif ($passwordStatus -eq "Critical") {
+                    "Rotate the password or migrate to a gMSA"
                 } elseif ($passwordStatus -eq "Warning") {
                     "Schedule password change within 30 days"
                 } elseif ($passwordStatus -eq "Review") {
@@ -10461,7 +10473,7 @@ function Get-UnlinkedGPOs {
         $Results = @(foreach ($gpo in $AllGPOs) {
             # XML-Report generieren um Links zu prüfen
             try {
-                $report = Get-GPOReport -Guid $gpo.Id -ReportType Xml -ErrorAction Stop
+                $report = Get-ADGpoReportXml -Gpo $gpo
             } catch {
                 Write-ADReportLog -Message "GPO '$($gpo.DisplayName)' could not be read: $($_.Exception.Message)" -Type Warning
                 continue
@@ -10499,7 +10511,7 @@ function Get-EmptyGPOs {
         
         $Results = @(foreach ($gpo in $AllGPOs) {
             try {
-                $report = [xml](Get-GPOReport -Guid $gpo.Id -ReportType Xml -ErrorAction Stop)
+                $report = [xml](Get-ADGpoReportXml -Gpo $gpo)
             } catch {
                 Write-ADReportLog -Message "GPO '$($gpo.DisplayName)' could not be read: $($_.Exception.Message)" -Type Warning
                 continue
@@ -10649,7 +10661,7 @@ function Get-PasswordPolicySummary {
                 PolicyType = "Domain Default"
                 Scope = "Domain-wide"
                 MinPasswordLength = if ($minPwdLength -gt 0) { $minPwdLength.ToString() } else { "Not Set" }
-                MaxPasswordAge = if ($maxPwdAge -gt 0) { $maxPwdAge.ToString() } else { "Not Set" }
+                MaxPasswordAge = if ($maxPwdAge -gt 0) { $maxPwdAge.ToString() } else { "Never expires" }
                 MinPasswordAge = if ($minPwdAge -gt 0) { $minPwdAge.ToString() } else { "Not Set" }
                 PasswordHistoryCount = if ($pwdHistoryCount -gt 0) { $pwdHistoryCount.ToString() } else { "Not Set" }
                 ComplexityEnabled = $complexityEnabled.ToString()
@@ -10737,7 +10749,7 @@ function Get-PasswordPolicySummary {
                             PolicyType = "Fine-Grained"
                             Scope = if ($appliesTo.Count -gt 0) { $appliesTo -join ", " } else { "Not Applied" }
                             MinPasswordLength = if ($fgppMinPwdLength -gt 0) { $fgppMinPwdLength.ToString() } else { "Not Set" }
-                            MaxPasswordAge = if ($fgppMaxPwdAge -gt 0) { $fgppMaxPwdAge.ToString() } else { "Not Set" }
+                            MaxPasswordAge = if ($fgppMaxPwdAge -gt 0) { $fgppMaxPwdAge.ToString() } else { "Never expires" }
                             MinPasswordAge = if ($fgppMinPwdAge -gt 0) { $fgppMinPwdAge.ToString() } else { "Not Set" }
                             PasswordHistoryCount = if ($fgppPwdHistoryCount -gt 0) { $fgppPwdHistoryCount.ToString() } else { "Not Set" }
                             ComplexityEnabled = $fgppComplexityEnabled.ToString()
@@ -10767,7 +10779,7 @@ function Get-PasswordPolicySummary {
             
             foreach ($gpo in $allGpos) {
                 try {
-                    $report = Get-GPOReport -Guid $gpo.Id -ReportType XML -ErrorAction SilentlyContinue
+                    $report = Get-ADGpoReportXml -Gpo $gpo
                     if ($report -and $report -match '<[^>]*Name>(MinimumPasswordLength|MaximumPasswordAge|MinimumPasswordAge|PasswordHistorySize|PasswordComplexity|ClearTextPassword|LockoutBadCount|LockoutDuration|ResetLockoutCount)<') {
                         $passwordGpos.Add([PSCustomObject]@{ DisplayName = $gpo.DisplayName; Report = [string]$report })
                     }
@@ -10884,6 +10896,9 @@ function Get-PrivilegeEscalationPaths {
             }
         }
         
+        # Eine Gruppe kann unter mehreren Kategorien gefunden werden
+        $PrivilegedGroups = @($PrivilegedGroups | Sort-Object { [string]$_.DistinguishedName } -Unique)
+        
         if ($PrivilegedGroups.Count -eq 0) {
             Write-ADReportLog -Message "No privileged groups found for analysis." -Type Warning -Terminal
             return @([PSCustomObject]@{
@@ -10894,7 +10909,7 @@ function Get-PrivilegeEscalationPaths {
                 Status = [string]"Incomplete"
                 RiskLevel = [string]"Medium"
                 SecurityImpact = [string]"Cannot analyze privilege escalation paths - no privileged groups detected"
-                LastActivity = [string](Get-Date).ToString("MM/dd/yyyy HH:mm")
+                LastActivity = [string](Get-Date).ToString("yyyy-MM-dd HH:mm")
                 AccountAge = [string]"N/A"
                 PathDetails = [string]"Analysis requires access to privileged groups"
                 Recommendation = [string]"Verify domain connectivity and user permissions"
@@ -10910,13 +10925,19 @@ function Get-PrivilegeEscalationPaths {
                 $acl = Get-Acl -Path "AD:\$($group.DistinguishedName)" -ErrorAction Stop
                 
                 # Find dangerous permissions
-                $dangerousPermissions = $acl.Access | Where-Object {
+                # Mehrere Einträge derselben Identität (z.B. je ein Eintrag pro Eigenschaft) ergeben einen Befund, nicht mehrere
+                $dangerousPermissions = @($acl.Access | Where-Object {
                     ($_.AccessControlType -eq "Allow") -and
-                    # WriteProperty/ExtendedRight nur, wenn das Recht alle Eigenschaften oder "member" umfasst
+                    # WriteProperty/ExtendedRight/Self nur, wenn das Recht alle Eigenschaften oder "member" umfasst
                     ($_.ActiveDirectoryRights -match "GenericWrite|WriteDacl|WriteOwner|GenericAll" -or
-                     ($_.ActiveDirectoryRights -match "WriteProperty|ExtendedRight" -and [string]$_.ObjectType -in @("00000000-0000-0000-0000-000000000000", "bf9679c0-0de6-11d0-a285-00aa003049e2"))) -and
+                     ($_.ActiveDirectoryRights -match "WriteProperty|ExtendedRight|Self" -and [string]$_.ObjectType -in @("00000000-0000-0000-0000-000000000000", "bf9679c0-0de6-11d0-a285-00aa003049e2"))) -and
                     -not (Test-ADSafeIdentity -Identity $_.IdentityReference.Value)
-                }
+                } | Group-Object { [string]$_.IdentityReference.Value } | ForEach-Object {
+                    [PSCustomObject]@{
+                        IdentityReference = $_.Group[0].IdentityReference
+                        ActiveDirectoryRights = (@($_.Group | ForEach-Object { ([string]$_.ActiveDirectoryRights) -split ',\s*' } | Sort-Object -Unique) -join ", ")
+                    }
+                })
                 
                 foreach ($permission in $dangerousPermissions) {
                     try {
@@ -10947,7 +10968,7 @@ function Get-PrivilegeEscalationPaths {
                             $riskLevel = "High"
                             if ($permission.ActiveDirectoryRights -match "GenericAll|WriteDacl|WriteOwner") {
                                 $riskLevel = "Critical"
-                            } elseif ($permission.ActiveDirectoryRights -match "WriteProperty|GenericWrite") {
+                            } elseif ($permission.ActiveDirectoryRights -match "WriteProperty|GenericWrite|Self") {
                                 $riskLevel = "High"
                             } else {
                                 $riskLevel = "Medium"
@@ -10971,7 +10992,7 @@ function Get-PrivilegeEscalationPaths {
                                 Status = if ($identityObject.Enabled -eq $false) { [string]"Disabled" } else { [string]"Active" }
                                 RiskLevel = [string]$riskLevel
                                 SecurityImpact = [string]$securityImpact
-                                LastActivity = if ($identityObject.LastLogonDate) { [string]$identityObject.LastLogonDate.ToString("MM/dd/yyyy HH:mm") } elseif ($identityObject.ObjectClass -eq "group") { [string]"N/A" } else { [string]"Never" }
+                                LastActivity = if ($identityObject.LastLogonDate) { [string]$identityObject.LastLogonDate.ToString("yyyy-MM-dd HH:mm") } elseif ($identityObject.ObjectClass -eq "group") { [string]"N/A" } else { [string]"Never" }
                                 AccountAge = if ($identityObject.whenCreated) { [string]"$([math]::Round(((Get-Date) - $identityObject.whenCreated).TotalDays)) days" } else { [string]"Unknown" }
                                 PathDetails = [string]"Permission: $($permission.ActiveDirectoryRights) | Target: $($group.Name) | Privileged Account: $isPrivileged"
                                 Recommendation = [string]"Remove dangerous permissions or justify business need with documentation"
@@ -11011,7 +11032,7 @@ function Get-PrivilegeEscalationPaths {
                     Status = [string]"Analysis Failed"
                     RiskLevel = [string]"Medium"
                     SecurityImpact = [string]"Cannot analyze permissions on privileged group - security status unknown"
-                    LastActivity = [string](Get-Date).ToString("MM/dd/yyyy HH:mm")
+                    LastActivity = [string](Get-Date).ToString("yyyy-MM-dd HH:mm")
                     AccountAge = [string]"N/A"
                     PathDetails = [string]"Error: $($_.Exception.Message)"
                     Recommendation = [string]"Verify permissions and retry analysis"
@@ -11033,7 +11054,7 @@ function Get-PrivilegeEscalationPaths {
             Status = [string]"Analysis Complete"
             RiskLevel = if ($criticalPaths -gt 0) { [string]"Critical" } elseif ($highRiskPaths -gt 0) { [string]"High" } else { [string]"Low" }
             SecurityImpact = [string]"Total Escalation Paths: $totalEscalationPaths | Critical: $criticalPaths | High Risk: $highRiskPaths"
-            LastActivity = [string](Get-Date).ToString("MM/dd/yyyy HH:mm")
+            LastActivity = [string](Get-Date).ToString("yyyy-MM-dd HH:mm")
             AccountAge = [string]"N/A"
             PathDetails = [string]"Analysis of $($PrivilegedGroups.Count) privileged groups completed"
             Recommendation = if ($totalEscalationPaths -gt 0) { 
@@ -11076,7 +11097,7 @@ function Get-PrivilegeEscalationPaths {
             Status = [string]"Failed"
             RiskLevel = [string]"Unknown"
             SecurityImpact = [string]"Analysis failed - cannot assess privilege escalation risks"
-            LastActivity = [string](Get-Date).ToString("MM/dd/yyyy HH:mm")
+            LastActivity = [string](Get-Date).ToString("yyyy-MM-dd HH:mm")
             AccountAge = [string]"N/A"
             PathDetails = [string]"Error: $ErrorMessage"
             Recommendation = [string]"Retry analysis with appropriate permissions"
@@ -11380,7 +11401,7 @@ function Get-InheritanceBreaks {
                         Recommendation = [string]$Recommendation
                         ObjectAge = [string]$ObjectAge
                         DistinguishedName = [string]$Object.DistinguishedName
-                        WhenCreated = if ($Object.whenCreated) { [string]$Object.whenCreated.ToString("MM/dd/yyyy HH:mm") } else { [string]"Unknown" }
+                        WhenCreated = if ($Object.whenCreated) { [string]$Object.whenCreated.ToString("yyyy-MM-dd HH:mm") } else { [string]"Unknown" }
                     })
                 }
             } catch {
@@ -11448,7 +11469,7 @@ function Get-AdminSDHolderObjects {
                     # Determine last modified
                     $LastModified = "Unknown"
                     if ($object.whenChanged) {
-                        $LastModified = $object.whenChanged.ToString("MM/dd/yyyy HH:mm")
+                        $LastModified = $object.whenChanged.ToString("yyyy-MM-dd HH:mm")
                     }
                     
                     # Determine container path for context
@@ -11468,7 +11489,8 @@ function Get-AdminSDHolderObjects {
                     # Higher risk for certain object types
                     switch ($object.ObjectClass) {
                         "user" {
-                            $RiskLevel = "High"
+                            # adminCount=1 ist der erwartete Zustand geschützter Konten; der Bericht dient der Übersicht
+                            $RiskLevel = if ([int64]$object.userAccountControl -band 0x2) { "Low" } else { "Medium" }
                             $SecurityImpact = "User account with administrative privileges protection"
                             $Recommendation = "Review user's administrative roles and necessity of protection"
                         }
@@ -11478,7 +11500,7 @@ function Get-AdminSDHolderObjects {
                             $Recommendation = "Verify computer's role requires AdminSDHolder protection"
                         }
                         "group" {
-                            $RiskLevel = "Critical"
+                            $RiskLevel = "Info"
                             $SecurityImpact = "Administrative group with inherited permissions control"
                             $Recommendation = "Audit group membership and ensure proper administrative oversight"
                         }
@@ -11498,7 +11520,7 @@ function Get-AdminSDHolderObjects {
                         LastModified = [string]$LastModified
                         Description = [string]$object.Description
                         DistinguishedName = [string]$object.DistinguishedName
-                        WhenCreated = [string]$(if ($object.whenCreated) { $object.whenCreated.ToString("MM/dd/yyyy HH:mm") } else { "Unknown" })
+                        WhenCreated = [string]$(if ($object.whenCreated) { $object.whenCreated.ToString("yyyy-MM-dd HH:mm") } else { "Unknown" })
                     }
                     
                     # Categorize for tree structure
@@ -11523,7 +11545,7 @@ function Get-AdminSDHolderObjects {
                     ObjectClass = [string]"Category"
                     ContainerPath = [string]"Various Containers"
                     AdminCount = [string]"Protected"
-                    RiskLevel = [string]"High"
+                    RiskLevel = [string]"Info"
                     SecurityImpact = [string]"Administrative user accounts with inheritance protection"
                     Recommendation = [string]"Review all protected user accounts for necessity"
                     ObjectAge = [string]"Various"
@@ -11546,7 +11568,7 @@ function Get-AdminSDHolderObjects {
                     ObjectClass = [string]"Category"
                     ContainerPath = [string]"Various Containers"
                     AdminCount = [string]"Protected"
-                    RiskLevel = [string]"Critical"
+                    RiskLevel = [string]"Info"
                     SecurityImpact = [string]"Administrative groups with inheritance protection"
                     Recommendation = [string]"Audit group memberships and permissions"
                     ObjectAge = [string]"Various"
@@ -11569,7 +11591,7 @@ function Get-AdminSDHolderObjects {
                     ObjectClass = [string]"Category"
                     ContainerPath = [string]"Various Containers"
                     AdminCount = [string]"Protected"
-                    RiskLevel = [string]"Medium"
+                    RiskLevel = [string]"Info"
                     SecurityImpact = [string]"Computer accounts with elevated privileges"
                     Recommendation = [string]"Verify computer roles require protection"
                     ObjectAge = [string]"Various"
@@ -11592,7 +11614,7 @@ function Get-AdminSDHolderObjects {
                     ObjectClass = [string]"Category"
                     ContainerPath = [string]"Various Containers"
                     AdminCount = [string]"Protected"
-                    RiskLevel = [string]"Medium"
+                    RiskLevel = [string]"Info"
                     SecurityImpact = [string]"Miscellaneous objects with AdminSDHolder protection"
                     Recommendation = [string]"Review necessity of protection for these objects"
                     ObjectAge = [string]"Various"
@@ -11966,11 +11988,11 @@ function Get-SchemaPermissions {
                             IsSafePrincipal = [bool]$isSafePrincipal
                             SecurityImpact = [string]$securityImpact
                             Recommendation = [string]$recommendation
-                            ObjectCreated = if ($object.whenCreated) { $object.whenCreated.ToString("dd.MM.yyyy HH:mm") } else { "Unknown" }
+                            ObjectCreated = if ($object.whenCreated) { $object.whenCreated.ToString("yyyy-MM-dd HH:mm") } else { "Unknown" }
                             ObjectAge = [int]$objectAge
                             ObjectPath = [string]$object.DistinguishedName
                             AdminDescription = if ([string]::IsNullOrWhiteSpace($object.adminDescription)) { "No description" } else { [string]$object.adminDescription }
-                            LastModified = if ($object.whenChanged) { $object.whenChanged.ToString("dd.MM.yyyy HH:mm") } else { "Never" }
+                            LastModified = if ($object.whenChanged) { $object.whenChanged.ToString("yyyy-MM-dd HH:mm") } else { "Never" }
                             ComplianceNote = [string]"Schema permissions should be restricted to administrative accounts only"
                         }))
                         
@@ -12090,8 +12112,8 @@ Function Get-ExpiredPasswordUsers {
                     
                     if ($null -eq $user.PasswordLastSet) {
                         $passwordAge = "Never set"
-                        $riskLevel = "Critical"
-                        $statusDetails = "Password never set and never expires"
+                        $riskLevel = "Medium"
+                        $statusDetails = "Password never set or change required at next logon; password never expires"
                     } else {
                         $passwordAgeTimeSpan = $CurrentDate - $user.PasswordLastSet
                         $passwordAge = "$([Math]::Round($passwordAgeTimeSpan.TotalDays)) days"
@@ -12100,11 +12122,12 @@ Function Get-ExpiredPasswordUsers {
                 # Password has expiration policy
                 else {
                     if ($null -eq $user.PasswordLastSet) {
-                        $passwordStatus = "Never Set"
+                        # pwdLastSet = 0: üblicher Zustand nach Neuanlage oder Zurücksetzen mit "Kennwort ändern"
+                        $passwordStatus = "Must Change"
                         $passwordAge = "Never set"
-                        $riskLevel = "Critical"
-                        $statusDetails = "Password never set"
-                        $daysUntilExpiration = -9998  # Sort near top as critical
+                        $riskLevel = "Medium"
+                        $statusDetails = "Password change required at next logon or password never set"
+                        $daysUntilExpiration = -9998  # Sort near top
                     } else {
                         # Calculate password age and expiration
                         $passwordAgeTimeSpan = $CurrentDate - $user.PasswordLastSet
@@ -12112,7 +12135,7 @@ Function Get-ExpiredPasswordUsers {
                         
                         # Calculate expiration date
                         $calculatedExpirationDate = if ($expiryTime -gt 0) { [DateTime]::FromFileTime($expiryTime) } else { $user.PasswordLastSet.AddDays($MaxPasswordAge) }
-                        $expirationDate = $calculatedExpirationDate.ToString("dd.MM.yyyy")
+                        $expirationDate = $calculatedExpirationDate.ToString("yyyy-MM-dd")
                         
                         # Calculate days until expiration (negative if expired)
                         $daysUntilExpiration = [Math]::Round(($calculatedExpirationDate - $CurrentDate).TotalDays)
@@ -12160,7 +12183,7 @@ Function Get-ExpiredPasswordUsers {
                 }
                 
                 # Increase risk if privileged account has issues
-                if ($isPrivileged -and ($passwordStatus -in @("Expired", "Never Set", "Not Required", "Expires Today", "Expires Soon"))) {
+                if ($isPrivileged -and ($passwordStatus -in @("Expired", "Must Change", "Not Required", "Expires Today", "Expires Soon"))) {
                     if ($riskLevel -ne "Critical") {
                         $riskLevel = "High"
                     }
@@ -12179,7 +12202,7 @@ Function Get-ExpiredPasswordUsers {
                     UserPrincipalName = $user.UserPrincipalName
                     Enabled = $user.Enabled
                     PasswordStatus = $passwordStatus
-                    PasswordLastSet = if ($user.PasswordLastSet) { $user.PasswordLastSet.ToString("dd.MM.yyyy HH:mm") } else { "Never" }
+                    PasswordLastSet = if ($user.PasswordLastSet) { $user.PasswordLastSet.ToString("yyyy-MM-dd HH:mm") } else { "Never" }
                     PasswordAge = $passwordAge
                     ExpirationDate = $expirationDate
                     DaysUntilExpiration = $daysUntilExpiration
@@ -12187,12 +12210,12 @@ Function Get-ExpiredPasswordUsers {
                     RiskLevel = $riskLevel
                     IsPrivileged = $isPrivileged
                     PrivilegedGroups = if ($privilegedGroups.Count -gt 0) { $privilegedGroups -join ", " } else { "None" }
-                    LastLogonDate = if ($user.LastLogonDate) { $user.LastLogonDate.ToString("dd.MM.yyyy HH:mm") } else { "Never" }
-                    AccountExpirationDate = if ($user.AccountExpirationDate) { $user.AccountExpirationDate.ToString("dd.MM.yyyy") } else { "Never" }
+                    LastLogonDate = if ($user.LastLogonDate) { $user.LastLogonDate.ToString("yyyy-MM-dd HH:mm") } else { "Never" }
+                    AccountExpirationDate = if ($user.AccountExpirationDate) { $user.AccountExpirationDate.ToString("yyyy-MM-dd") } else { "Never" }
                     LockedOut = $user.LockedOut
                     BadLogonCount = $user.BadLogonCount
                     DistinguishedName = $user.DistinguishedName
-                    WhenCreated = if ($user.whenCreated) { $user.whenCreated.ToString("dd.MM.yyyy") } else { "Unknown" }
+                    WhenCreated = if ($user.whenCreated) { $user.whenCreated.ToString("yyyy-MM-dd") } else { "Unknown" }
                 }))
                 
             } catch {
@@ -12440,7 +12463,7 @@ Function Get-EasyADPrivilegedMembers {
             if ($null -eq $group) { continue }
             try {
                 $escapedDn = ConvertTo-EasyADLdapFilterValue -Value $group.DistinguishedName
-                $members = Get-ADObject -LDAPFilter "(memberOf:1.2.840.113556.1.4.1941:=$escapedDn)" -Properties sAMAccountName, objectClass, userAccountControl, objectSid -ErrorAction Stop
+                $members = Get-ADObject -LDAPFilter "(memberOf:1.2.840.113556.1.4.1941:=$escapedDn)" -Properties sAMAccountName, objectClass, userAccountControl, objectSid, servicePrincipalName -ErrorAction Stop
                 foreach ($member in @($members)) {
                     if (-not $map.ContainsKey($member.DistinguishedName)) {
                         $map[$member.DistinguishedName] = @{ Object = $member; Groups = New-Object System.Collections.Generic.List[string] }
@@ -13010,7 +13033,7 @@ Function Get-ProtectedUsersReport {
             $isBuiltinAdmin = "$($m.objectSid)" -like '*-500'
             $Results.Add((New-EasyADReportRow -Columns $Columns -Values @{
                 SamAccountName = $m.sAMAccountName; Name = $m.Name; ObjectClass = 'user'; Enabled = $enabled; InProtectedUsers = $false; IsPrivileged = $true
-                PrivilegedGroups = (($privileged[$dn].Groups | Select-Object -Unique) -join ', '); HasSPN = $false
+                PrivilegedGroups = (($privileged[$dn].Groups | Select-Object -Unique) -join ', '); HasSPN = @($m.servicePrincipalName | Where-Object { $_ }).Count -gt 0
                 Assessment = if ($isBuiltinAdmin) { 'Info' } elseif ($enabled) { 'Fehlt' } else { 'Info (deaktiviert)' }
                 Recommendation = if ($isBuiltinAdmin) { 'Built-in Administrator als Notfallkonto ggf. bewusst ausnehmen' } else { 'Privilegiertes Konto in Protected Users aufnehmen (vorher testen)' }
                 DistinguishedName = $dn
@@ -13337,7 +13360,7 @@ Function Get-PasswordComplexityReport {
                 @{ Setting = 'MinPasswordLength'; Value = $p.MinPasswordLength; Recommended = '>= 14 (Admins >= 15)'; Ok = ($p.MinPasswordLength -ge 14) }
                 @{ Setting = 'PasswordHistoryCount'; Value = $p.PasswordHistoryCount; Recommended = '>= 24'; Ok = ($p.PasswordHistoryCount -ge 24) }
                 @{ Setting = 'MinPasswordAge'; Value = $p.MinPasswordAge; Recommended = '>= 1 Tag'; Ok = ($p.MinPasswordAge.TotalDays -ge 1) }
-                @{ Setting = 'MaxPasswordAge'; Value = $p.MaxPasswordAge; Recommended = '0 (nie, mit MFA/Banned Passwords) oder <= 365 Tage'; Ok = ($p.MaxPasswordAge.TotalDays -eq 0 -or $p.MaxPasswordAge.TotalDays -le 365) }
+                @{ Setting = 'MaxPasswordAge'; Value = if ($p.MaxPasswordAge.TotalDays -eq 0) { 'Läuft nie ab' } else { $p.MaxPasswordAge }; Recommended = '0 (nie, mit MFA/Banned Passwords) oder <= 365 Tage'; Ok = ($p.MaxPasswordAge.TotalDays -eq 0 -or $p.MaxPasswordAge.TotalDays -le 365) }
                 @{ Setting = 'ReversibleEncryptionEnabled'; Value = $p.ReversibleEncryptionEnabled; Recommended = 'False'; Ok = (-not $p.ReversibleEncryptionEnabled) }
                 @{ Setting = 'LockoutThreshold'; Value = $p.LockoutThreshold; Recommended = '1-10'; Ok = ($p.LockoutThreshold -ge 1 -and $p.LockoutThreshold -le 10) }
                 @{ Setting = 'LockoutDuration'; Value = $p.LockoutDuration; Recommended = '>= 15 Minuten'; Ok = ($p.LockoutDuration.TotalMinutes -ge 15 -or $p.LockoutDuration.TotalMinutes -eq 0) }
@@ -13369,7 +13392,7 @@ Function Get-SmartCardRequiredReport {
         foreach ($user in $users) {
             $age = Get-EasyADAgeDays -Date $user.PasswordLastSet
             $assessment = 'OK'; $recommendation = '-'
-            if ($autoRotate -ne $true -and $null -ne $age -and $age -gt 365) {
+            if ($user.Enabled -and $autoRotate -ne $true -and $null -ne $age -and $age -gt 365) {
                 $assessment = 'Warnung'
                 $recommendation = 'NT-Hash wird nicht rotiert – SCRIL-Flag kurz entfernen/setzen oder msDS-ExpirePasswordsOnSmartCardOnlyAccounts (DFL 2016) aktivieren'
             }
@@ -13424,9 +13447,13 @@ Function Get-KerberosEncryptionTypesReport {
         $objects = @(Get-ADObject -LDAPFilter '(&(|(objectCategory=person)(objectCategory=computer)(objectClass=msDS-GroupManagedServiceAccount)(objectClass=msDS-ManagedServiceAccount))(|(servicePrincipalName=*)(msDS-SupportedEncryptionTypes=*)(userAccountControl:1.2.840.113556.1.4.803:=2097152)(objectCategory=computer)))' -Properties sAMAccountName, userAccountControl, servicePrincipalName, 'msDS-SupportedEncryptionTypes', objectClass -ErrorAction Stop)
         $unsetComputers = 0
         foreach ($obj in $objects) {
+            # krbtgt: Schlüssel und Alter bewertet der Golden-Ticket-Bericht
+            if ($obj.sAMAccountName -eq 'krbtgt') { continue }
             $uac = [int64]$obj.userAccountControl
             $enabled = (($uac -band 0x2) -eq 0)
             $enc = $obj.'msDS-SupportedEncryptionTypes'
+            # 0 bedeutet wie "nicht gesetzt": Es gilt der Standard des KDC
+            if ($null -ne $enc -and [int64]$enc -eq 0) { $enc = $null }
             $hasSpn = @($obj.servicePrincipalName | Where-Object { $_ }).Count -gt 0
             $risk = $null; $recommendation = $null
             if (($uac -band 0x200000) -ne 0) { $risk = 'Kritisch'; $recommendation = "UAC-Flag 'Use only Kerberos DES encryption types' entfernen" }
@@ -13436,6 +13463,7 @@ Function Get-KerberosEncryptionTypesReport {
             elseif ($null -eq $enc -and $obj.ObjectClass -eq 'computer') { $unsetComputers++; continue }
             elseif ($null -ne $enc -and (([int64]$enc -band 0x4) -ne 0)) { $risk = 'Info'; $recommendation = 'RC4 zusätzlich zu AES erlaubt – RC4 mittelfristig deaktivieren' }
             if (-not $risk) { continue }
+            if (-not $enabled) { $risk = 'Info'; $recommendation = "Konto deaktiviert – $recommendation" }
             $Results.Add((New-EasyADReportRow -Columns $Columns -Values @{
                 ObjectType = $obj.ObjectClass; Name = $obj.Name; SamAccountName = $obj.sAMAccountName; Enabled = $enabled; HasSPN = $hasSpn
                 EncryptionTypesValue = $enc; EncryptionTypes = ConvertTo-EasyADEncryptionTypeText -Value $enc; Risk = $risk; Recommendation = $recommendation; DistinguishedName = $obj.DistinguishedName
@@ -14519,7 +14547,8 @@ Function Get-AuditPolicyComplianceReport {
         Write-ADReportLog -Message "Prüfe Audit-Richtlinien der Domain Controller..." -Type Info
         $ctx = Get-EasyADContext
         $suffix = '-69AE-11D9-BED3-505054503030'
-        # Empfehlungen nach Microsoft Security Baseline für Domain Controller (S = Erfolg, F = Fehler)
+        # Empfehlungen nach Microsoft Security Baseline für Domain Controller (S = Erfolg, F = Fehler). Bei "Directory Service Access" und
+        # "Kerberos Service Ticket Operations" zusätzlich Erfolg: 4662 und 4769 sind nötig, um DCSync und Kerberoasting zu erkennen
         $baseline = @(
             @{ Guid = "0CCE923F$suffix"; Category = 'Account Logon'; Name = 'Credential Validation'; Req = 'SF' }
             @{ Guid = "0CCE9242$suffix"; Category = 'Account Logon'; Name = 'Kerberos Authentication Service'; Req = 'SF' }
@@ -14562,7 +14591,7 @@ Function Get-AuditPolicyComplianceReport {
         foreach ($gpoId in $gpoIds) {
             try {
                 $gpo = Get-GPO -Guid $gpoId -ErrorAction Stop
-                $report = [xml](Get-GPOReport -Guid $gpoId -ReportType Xml -ErrorAction Stop)
+                $report = [xml](Get-ADGpoReportXml -Gpo $gpo)
                 foreach ($node in @($report.SelectNodes("//*[local-name()='AuditSetting']"))) {
                     $guidNode = $node.SelectSingleNode("*[local-name()='SubcategoryGuid']")
                     $valueNode = $node.SelectSingleNode("*[local-name()='SettingValue']")
@@ -14579,10 +14608,14 @@ Function Get-AuditPolicyComplianceReport {
         $effectiveError = $null
         try {
             $csv = Invoke-Command -ComputerName $ctx.PDC -ErrorAction Stop -ScriptBlock { auditpol.exe /get /category:* /r }
-            foreach ($line in @($csv | ConvertFrom-Csv)) {
-                $g = "$($line.'Subcategory GUID')".Trim('{', '}').ToUpper()
-                if ($g) { $effective[$g] = & $toFlags $line.'Inclusion Setting' }
+            # Spaltenüberschriften sind übersetzt ("Unterkategorie-GUID"), die Reihenfolge ist fest: Überschrift anhand der GUID-Spalte überspringen
+            foreach ($line in @(@($csv | Where-Object { $_ }) | ConvertFrom-Csv -Header Machine, Target, Subcategory, Guid, Inclusion, Exclusion, Value)) {
+                if ("$($line.Guid)" -notmatch '^\{?[0-9A-Fa-f-]{36}\}?$') { continue }
+                $g = "$($line.Guid)".Trim('{', '}').ToUpper()
+                # Der Zahlenwert ist sprachunabhängig, fehlt aber je nach Windows-Version
+                $effective[$g] = switch ("$($line.Value)") { '0' { '' } '1' { 'S' } '2' { 'F' } '3' { 'SF' } default { & $toFlags $line.Inclusion } }
             }
+            if ($effective.Count -eq 0) { $effectiveError = 'auditpol lieferte keine auswertbaren Werte' }
         } catch { $effectiveError = $_.Exception.Message }
 
         $flagText = {
@@ -14601,7 +14634,7 @@ Function Get-AuditPolicyComplianceReport {
                 Category = $item.Category; Subcategory = $item.Name; Recommended = (& $flagText $item.Req)
                 GPOSetting = if ($null -eq $gpoFlags) { '(nicht konfiguriert)' } else { & $flagText $gpoFlags }
                 GPOSource = if ($gpoSettings.ContainsKey($g)) { $gpoSettings[$g].Source } else { '' }
-                EffectiveOnPDC = if ($null -ne $effFlags) { & $flagText $effFlags } elseif ($effectiveError) { 'n/a (WinRM)' } else { '(unbekannt)' }
+                EffectiveOnPDC = if ($null -ne $effFlags) { & $flagText $effFlags } elseif ($effectiveError) { 'n/a' } else { '(unbekannt)' }
                 Status = if ($null -eq $check) { 'FAIL (nicht konfiguriert)' } elseif ($ok) { 'PASS' } else { 'FAIL' }
             }))
         }
@@ -14911,7 +14944,7 @@ Function Get-PCIDSSComplianceReport {
         & $add '8.3.7' 'Kennwortchronik' $policy.PasswordHistoryCount '>= 4' ($policy.PasswordHistoryCount -ge 4) 'Default Domain Policy'
         & $add '8.3.4' 'Sperrschwelle' $policy.LockoutThreshold '1-10 Fehlversuche' ($policy.LockoutThreshold -ge 1 -and $policy.LockoutThreshold -le 10) 'Default Domain Policy'
         & $add '8.3.4' 'Sperrdauer' $policy.LockoutDuration '>= 30 Min. oder bis Admin-Entsperrung' ($policy.LockoutThreshold -ge 1 -and ($policy.LockoutDuration.TotalMinutes -ge 30 -or $policy.LockoutDuration.TotalMinutes -eq 0)) 'Default Domain Policy'
-        & $add '8.3.9' 'Maximales Kennwortalter' $policy.MaxPasswordAge '<= 90 Tage (wenn nur Kennwort als Faktor)' ($policy.MaxPasswordAge.TotalDays -gt 0 -and $policy.MaxPasswordAge.TotalDays -le 90) 'Alternativ: dynamische Risikobewertung/MFA'
+        & $add '8.3.9' 'Maximales Kennwortalter' $(if ($policy.MaxPasswordAge.TotalDays -eq 0) { 'Läuft nie ab' } else { $policy.MaxPasswordAge }) '<= 90 Tage (wenn nur Kennwort als Faktor)' ($policy.MaxPasswordAge.TotalDays -gt 0 -and $policy.MaxPasswordAge.TotalDays -le 90) 'Alternativ: dynamische Risikobewertung/MFA'
         & $add '8.3.2' 'Umkehrbare Verschlüsselung' $policy.ReversibleEncryptionEnabled 'Deaktiviert' (-not $policy.ReversibleEncryptionEnabled) 'Default Domain Policy'
         try {
             foreach ($pso in @(Get-ADFineGrainedPasswordPolicy -Filter * -ErrorAction Stop)) {
@@ -15812,27 +15845,30 @@ Function Get-SecurityHeatMapData {
         }
         
         foreach ($group in $groups) {
+            # Bewertet werden aktive Konten; deaktivierte sind nicht nutzbar und würden sonst mehrfach zählen
+            $activeUsers = @($group.Group | Where-Object { $_.Enabled })
+            $totalUsers = $activeUsers.Count
+            if ($totalUsers -eq 0 -and $MetricType -in @("PasswordSecurity", "AccountActivity")) { continue }
             $score = 0
             $details = @{}
             
             switch ($MetricType) {
                 "PasswordSecurity" {
                     # Berechne Passwort-Sicherheitsscore
-                    $pwdNeverExpires = @($group.Group | Where-Object { $_.PasswordNeverExpires }).Count
-                    $pwdNotRequired = @($group.Group | Where-Object { $_.PasswordNotRequired }).Count
-                    $oldPasswords = @($group.Group | Where-Object {
+                    $pwdNeverExpires = @($activeUsers | Where-Object { $_.PasswordNeverExpires }).Count
+                    $pwdNotRequired = @($activeUsers | Where-Object { $_.PasswordNotRequired }).Count
+                    $oldPasswords = @($activeUsers | Where-Object {
                         $_.PasswordLastSet -and $_.PasswordLastSet -lt (Get-Date).AddDays(-180) 
                     }).Count
                     
                     # Score: 0-100 (100 = sehr sicher)
-                    $totalUsers = $group.Count
                     $score = 100
                     $score -= ($pwdNeverExpires / $totalUsers) * 30
                     $score -= ($pwdNotRequired / $totalUsers) * 40
                     $score -= ($oldPasswords / $totalUsers) * 30
                     
                     $details = @{
-                        "Total Users" = $totalUsers
+                        "Active Users" = $totalUsers
                         "Password Never Expires" = $pwdNeverExpires
                         "Password Not Required" = $pwdNotRequired
                         "Old Passwords (>180d)" = $oldPasswords
@@ -15841,20 +15877,18 @@ Function Get-SecurityHeatMapData {
                 
                 "AccountActivity" {
                     # Berechne Account-Aktivitäts-Risiko
-                    $inactiveUsers = @($group.Group | Where-Object {
+                    $inactiveUsers = @($activeUsers | Where-Object {
                         $_.LastLogonDate -and $_.LastLogonDate -lt (Get-Date).AddDays(-90) 
                     }).Count
-                    $neverLoggedOn = @($group.Group | Where-Object { -not $_.LastLogonDate }).Count
+                    $neverLoggedOn = @($activeUsers | Where-Object { -not $_.LastLogonDate }).Count
                     $disabledAccounts = @($group.Group | Where-Object { -not $_.Enabled }).Count
                     
-                    $totalUsers = $group.Count
                     $score = 100
-                    $score -= ($inactiveUsers / $totalUsers) * 40
-                    $score -= ($neverLoggedOn / $totalUsers) * 30
-                    $score -= ($disabledAccounts / $totalUsers) * 30
+                    $score -= ($inactiveUsers / $totalUsers) * 60
+                    $score -= ($neverLoggedOn / $totalUsers) * 40
                     
                     $details = @{
-                        "Total Users" = $totalUsers
+                        "Active Users" = $totalUsers
                         "Inactive (>90d)" = $inactiveUsers
                         "Never Logged On" = $neverLoggedOn
                         "Disabled Accounts" = $disabledAccounts
@@ -15865,7 +15899,7 @@ Function Get-SecurityHeatMapData {
             $heatMapData.Add((@{
                 Group = $group.Name
                 Score = [Math]::Round($score, 1)
-                Count = $group.Count
+                Count = $totalUsers
                 Details = $details
                 Color = Get-HeatMapColor -Score $score
             }))
@@ -16550,7 +16584,7 @@ function Export-ADReportHtml {
     <dl class="facts">
         $DomainFact
         <div><dt>Einträge</dt><dd>$($ReportRows.Count)</dd></div>
-        <div><dt>Erstellt am</dt><dd>$(Get-Date -Format "dd.MM.yyyy HH:mm:ss")</dd></div>
+        <div><dt>Erstellt am</dt><dd>$(Get-Date -Format "yyyy-MM-dd HH:mm:ss")</dd></div>
         <div><dt>Erstellt mit</dt><dd>$script:AppName $script:AppVersion</dd></div>
     </dl>
 </div></header>
@@ -16564,16 +16598,16 @@ function Export-ADReportHtml {
 
     # Bewertungen farbig hervorheben: nur Zellen, die genau aus einem dieser Begriffe bestehen
     $tagPatterns = [ordered]@{
-        critical = 'Critical|Kritisch|Fehler|Error|Failed|Verdächtig'
-        high     = 'High|Hoch'
-        medium   = 'Medium|Mittel|Warning|Warnung|Prüfen|Zeitüberschreitung'
+        critical = 'Critical(?: - Circular Reference)?|Kritisch|Fehler|Error|Failed|Verdächtig'
+        high     = 'High|Hoch|FAIL(?: \([^<]*\))?|Risk|Security Risk|Weak|Insufficient'
+        medium   = 'Medium|Mittel|Warning|Warnung|Prüfen(?: \([^<]*\))?|Review(?: Required)?|Issues Detected|Fehlt|Fair|Akzeptabel|Zeitüberschreitung'
         low      = 'Low|Niedrig|Gering'
-        ok       = 'OK|Healthy|Good|Excellent|Passed|Compliant|Success'
-        neutral  = 'Info|Informational|Keine Daten|Abgebrochen|Unbekannt|Unknown|Minimal|Nicht geprüft|Kein Zugriff'
+        ok       = 'OK|PASS|Healthy|Good|Gut|Strong|Excellent|Passed|Compliant|Success'
+        neutral  = 'Info(?: \([^<]*\))?|Informational|Keine Daten|Abgebrochen|Unbekannt|Unknown|Minimal|Nicht geprüft|Kein Zugriff'
     }
 
     # ConvertTo-Html kodiert Umlaute (&#252;), die Suchmuster müssen dazu passen
-    foreach ($tag in @($tagPatterns.Keys)) { $tagPatterns[$tag] = [System.Net.WebUtility]::HtmlEncode($tagPatterns[$tag]) }
+    foreach ($tag in @($tagPatterns.Keys)) { $tagPatterns[$tag] = $tagPatterns[$tag] -replace 'ü', '&#252;' -replace 'ä', '&#228;' }
 
     $ReportRows | ConvertTo-Html -Head $HtmlHead -Body $HtmlBody | ForEach-Object {
         $line = $_

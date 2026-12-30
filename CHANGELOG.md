@@ -4,14 +4,26 @@ Repository-weite Änderungen. Modulspezifische Änderungen stehen in der jeweili
 
 | Modul | Aktuelle Version | Changelog |
 |-------|------------------|-----------|
-| ActiveDirectory_Audit | 0.7.5 | [ActiveDirectory_Audit/CHANGELOG.md](ActiveDirectory_Audit/CHANGELOG.md) |
-| WindowsServer_Audit (WindowsServer_Audit) | 0.6.1 | [WindowsServer_Audit/CHANGELOG.md](WindowsServer_Audit/CHANGELOG.md) |
+| ActiveDirectory_Audit | 0.7.6 | [ActiveDirectory_Audit/CHANGELOG.md](ActiveDirectory_Audit/CHANGELOG.md) |
+| WindowsServer_Audit (WindowsServer_Audit) | 0.6.2 | [WindowsServer_Audit/CHANGELOG.md](WindowsServer_Audit/CHANGELOG.md) |
 | Application_Audit | 0.1.2 | [Application_Audit/CHANGELOG.md](Application_Audit/CHANGELOG.md) |
 | Connections_Audit | 0.1.2 | [Connections_Audit/CHANGELOG.md](Connections_Audit/CHANGELOG.md) |
 | Service_Report | 0.0.5 | [Service_Report/CHANGELOG.md](Service_Report/CHANGELOG.md) |
 
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). Repository-Einträge sind nach Datum und Pull Request benannt.
 Grundlage sind die [Pull Requests](https://github.com/PS-PhinIT/PhinIT.PowerShell_Auditing-Reporting/pulls?q=is%3Apr) des Repositorys; der Stand vor dem ersten Pull Request (Erstimport) wurde aus der Git-Historie rekonstruiert.
+
+## 2026-12-30 – Pull Request [#11](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/11): Sechste Audit-Runde (ActiveDirectory_Audit, WindowsServer_Audit)
+
+### Behoben
+- **ActiveDirectory_Audit 0.7.6:** falsche Bewertungen in rund 30 Berichten, u. a. deaktivierte Konten, zirkuläre und leere Gruppen, Kennwortrichtlinien und Überwachungsrichtlinie auf deutschen Domänencontrollern.
+- **WindowsServer_Audit 0.6.2:** SID-Filterung, Kennwortrichtlinie, Schattenkopien, Druckertreiber und Netzwerkadapter richtig dargestellt.
+
+### Hinzugefügt
+- **WindowsServer_Audit 0.6.2:** Kerberos- und NTLM-Fehlversuche auf Domänencontrollern; Bewertungen für DC-Dienste und Kennwortrichtlinie.
+
+### Performance
+- **ActiveDirectory_Audit 0.7.6:** GPOs werden im Gesamtbericht nur einmal geladen.
 
 ## 2026-12-30 – Pull Request [#10](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/10): Stabiler Gesamtbericht (ActiveDirectory_Audit) und neues Berichtslayout (alle Module)
 
