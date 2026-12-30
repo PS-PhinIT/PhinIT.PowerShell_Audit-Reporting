@@ -1,7 +1,7 @@
 ﻿<#
 ================================================================================
     ActiveDirectory_Audit - Active Directory Reporting Tool
-    Version: 0.7.2
+    Version: 0.7.3
     
     Beschreibung:
     Umfassendes Reporting-Tool für Active Directory mit moderner WPF-GUI.
@@ -23,6 +23,7 @@ FEATURES:
     - OU-Struktur und GPO-Übersichten
     - Privilegierte Gruppen-Monitoring
     - Export nach CSV und HTML
+    - Gesamtbericht: alle Bereiche nacheinander in einen Ordner exportieren (CSV, HTML oder beides)
     - Echtzeit-Statusanzeige
     - Fehlerprotokollierung
 
@@ -40,7 +41,7 @@ AUTOR:
 
 # Name, Version und Stand zentral – werden in Fenstertitel, Kopf-/Fußzeile und im Info-Dialog verwendet
 $script:AppName    = 'ActiveDirectory_Audit'
-$script:AppVersion = '0.7.2'
+$script:AppVersion = '0.7.3'
 $script:AppDate    = '30.12.2026'
 
 [xml]$Global:XAML = @"
@@ -280,6 +281,7 @@ $script:AppDate    = '30.12.2026'
 
             <!--  Modern Sidebar with Categorized Reports  -->
             <ScrollViewer
+                x:Name="ReportSidebar"
                 Grid.Column="0"
                 Margin="0,0,0,10"
                 HorizontalScrollBarVisibility="Disabled"
@@ -290,7 +292,7 @@ $script:AppDate    = '30.12.2026'
                     BorderBrush="#E5E7EB"
                     BorderThickness="1"
                     CornerRadius="6">
-                    <StackPanel>
+                    <StackPanel x:Name="ReportSidebarPanel">
                         <!--  Sidebar Header  -->
                         <Grid Margin="0,0,0,16">
                             <Grid.RowDefinitions>
@@ -1413,7 +1415,7 @@ $script:AppDate    = '30.12.2026'
                     <StackPanel
                         Grid.Column="4"
                         MinWidth="180"
-                        Margin="0,44,0,63">
+                        Margin="0,44,0,17">
                         <Button
                             x:Name="ButtonQueryAD"
                             Width="178"
@@ -1446,6 +1448,15 @@ $script:AppDate    = '30.12.2026'
                                 Content="HTML"
                                 Style="{StaticResource ModernButton}" />
                         </StackPanel>
+                        <Button
+                            x:Name="ButtonFullReport"
+                            Width="178"
+                            Height="38"
+                            Margin="0,8,0,0"
+                            Background="#FFBDBDBD"
+                            Content="Gesamtbericht"
+                            Style="{StaticResource ModernButton}"
+                            ToolTip="Alle Bereiche nacheinander auswerten und je Bereich eine Datei (CSV, HTML oder beides) in einem Ordner ablegen" />
                     </StackPanel>
 
                 </Grid>
@@ -1833,6 +1844,34 @@ Function Get-RiskRank {
     }
 }
 
+# Erkennt Dienstkonten an Namensbestandteilen. Nur ganze Bestandteile zählen, damit "Hr. Webers" oder "mapping" nicht als Dienstkonto gelten.
+Function Get-ADServiceAccountMatch {
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)]$Account)
+
+    # Eindeutige Kürzel gelten in Anmelde- und Anzeigename, mehrdeutige ("web", "app") nur im Anmeldenamen
+    $strongPattern = '(^|[-_. ])(svc|srv|service|services|dienst|dienste|sql|mssql|iis|batch|daemon|automation)\d*([-_. $]|$)|^(svc|srv|service|dienst|sql)[a-z0-9]|(svc|service|dienst|dienstkonto)$'
+    $weakPattern = '(^|[-_.])(app|web|task|backup|sync|sched|scheduler|db|sa)\d*([-_.$]|$)'
+    $descriptionPattern = '\b(service[- ]?account|dienst(e)?konto|servicekonto|system account|systemkonto|automated|automation|automatisiert|batch|scheduled task|geplante aufgabe|daemon)\b'
+
+    if ("$($Account.SamAccountName)" -match $strongPattern -or "$($Account.SamAccountName)" -match $weakPattern) {
+        "Name '$($Account.SamAccountName)'"
+    } elseif ("$($Account.Name)" -match $strongPattern) {
+        "Name '$($Account.Name)'"
+    }
+    if ("$($Account.Description)" -match $descriptionPattern) { "Description contains '$($matches[0])'" }
+    if (@($Account.ServicePrincipalName | Where-Object { $_ }).Count -gt 0) { "Has $(@($Account.ServicePrincipalName).Count) Service Principal Names" }
+}
+
+# Objektname aus einem DN (berücksichtigt maskierte Kommas) - erspart eine AD-Abfrage je Verwalter/Gruppe
+Function Get-ADNameFromDN {
+    [CmdletBinding()]
+    param([AllowNull()][AllowEmptyString()][string]$DistinguishedName)
+
+    if (-not $DistinguishedName) { return "None" }
+    return (($DistinguishedName -replace '^\w+=((?:\\.|[^,\\])+)(,.*)?$', '$1') -replace '\\([^0-9A-Fa-f])', '$1')
+}
+
 # --- Log-Funktion für konsistente Fehlerausgabe ---
 Function Write-ADReportLog {
     [CmdletBinding()]
@@ -1855,6 +1894,9 @@ Function Write-ADReportLog {
     if (-not $GUI -and -not $Terminal) {
         $GUI = $true
     }
+    
+    # Fehler für die Übersicht des Gesamtberichts merken
+    if ($Type -eq 'Error' -and $script:FullReportRunning -and $null -ne $script:FullReportErrors) { $script:FullReportErrors.Add($Message) }
     
     # Ausgabe in der GUI
     if ($GUI -and $Global:TextBlockStatus) {
@@ -2293,8 +2335,7 @@ Function Get-WeakPasswordPolicyUsers {
         $AllUsers = @(Get-ADUser -Filter * -Properties $Properties | Select-Object -ExcludeProperty 'PropertyNames','AddedProperties','RemovedProperties','ModifiedProperties','PropertiesCount')
         Write-ADReportLog -Message "$($AllUsers.Count) users loaded for analysis..." -Type Info -Terminal
         
-        # Define high-risk service account patterns
-        $ServiceAccountPatterns = @("svc", "service", "app", "sql", "iis", "web", "backup", "sync", "admin", "sa")
+        # Muster für Testkonten
         $TestAccountPatterns = @("test", "temp", "demo", "guest", "anonymous", "trial")
         
         # Enhanced analysis for weak password policies
@@ -2405,13 +2446,7 @@ Function Get-WeakPasswordPolicyUsers {
             }
             
             # 11. Service account without SPN (potentially misconfigured)
-            $isServiceAccount = $false
-            foreach ($pattern in $ServiceAccountPatterns) {
-                if ($user.SamAccountName -like "*$pattern*" -or $user.DisplayName -like "*$pattern*") {
-                    $isServiceAccount = $true
-                    break
-                }
-            }
+            $isServiceAccount = [bool](@(Get-ADServiceAccountMatch -Account $user).Count)
             
             if ($isServiceAccount) {
                 if (-not $user.ServicePrincipalNames) {
@@ -2420,23 +2455,15 @@ Function Get-WeakPasswordPolicyUsers {
                     $recommendations.Add("Configure SPN for service account")
                     $securityFlags.Add("SERVICE_NO_SPN")
                 }
-                
-                # Service accounts should not be interactive
-                if ($user.LastLogonDate -and $user.LastLogonDate -gt (Get-Date).AddDays(-30)) {
-                    $issues.Add("Interactive logons detected for service account")
-                    $riskLevel += 2
-                    $recommendations.Add("Review service account usage")
-                    $securityFlags.Add("SERVICE_INTERACTIVE")
-                }
             }
             
             # 12. Never logged in accounts with high privileges
-            if ($user.LogonCount -eq 0 -and $user.AdminCount -eq 1) {
+            if ($user.LogonCount -eq 0 -and -not $user.LastLogonDate -and $user.AdminCount -eq 1) {
                 $issues.Add("Admin account never used")
                 $riskLevel += 3
                 $recommendations.Add("Disable unused admin account")
                 $securityFlags.Add("UNUSED_ADMIN")
-            } elseif ($user.LogonCount -eq 0 -and $user.whenCreated -lt (Get-Date).AddDays(-30)) {
+            } elseif ($user.LogonCount -eq 0 -and -not $user.LastLogonDate -and $user.whenCreated -lt (Get-Date).AddDays(-30)) {
                 $issues.Add("Account never used (created >30 days ago)")
                 $riskLevel += 1
                 $recommendations.Add("Consider disabling unused account")
@@ -2653,6 +2680,8 @@ Function Get-RiskyGroupMemberships {
             }
         }
         
+        $RiskyGroups = @($RiskyGroups | Select-Object -Unique)
+        
         $RiskyUsers = [System.Collections.Generic.List[PSObject]]::new()
         
         # Group analysis with enhanced error handling
@@ -2670,16 +2699,9 @@ Function Get-RiskyGroupMemberships {
                     continue
                 }
                 
-                $members = Get-ADGroupMember -Identity $group.DistinguishedName -ErrorAction SilentlyContinue |
-                    Where-Object { $_.objectClass -eq "user" } |
-                    ForEach-Object {
-                        try {
-                            Get-ADObject -Identity $_.DistinguishedName -Properties DisplayName, SamAccountName, ObjectClass -ErrorAction Stop
-                        } catch {
-                            Write-ADReportLog -Message "Error retrieving user object: $($_.Exception.Message)" -Type Warning
-                            $null
-                        }
-                    } | Where-Object { $_ -ne $null }
+                # Verschachtelte Mitglieder zählen genauso; Get-ADUser folgt direkt darunter
+                $members = @(Get-ADGroupMember -Identity $group.DistinguishedName -Recursive -ErrorAction Stop |
+                    Where-Object { $_.objectClass -eq "user" })
                 
                 foreach ($member in $members) {
                     try {
@@ -2705,9 +2727,9 @@ Function Get-RiskyGroupMemberships {
                         # Risk level assessment (output in English for GUI)
                         $riskLevel = switch ($normalizedGroupName) {
                             { $_ -in @("Domain Admins", "Enterprise Admins", "Schema Admins") } { "Critical" }
-                            { $_ -in @("Administrators", "Domain Controllers") } { "High" }
-                            { $_ -in @("Account Operators", "Server Operators", "Backup Operators") } { "Medium" }
-                            { $_ -in @("Print Operators", "Power Users", "Remote Desktop Users", "Replicator") } { "Low" }
+                            { $_ -in @("Administrators", "Domain Controllers", "Account Operators", "Server Operators", "Backup Operators") } { "High" }
+                            { $_ -in @("Print Operators") } { "Medium" }
+                            { $_ -in @("Power Users", "Remote Desktop Users", "Replicator") } { "Low" }
                             default { "Medium" }
                         }
                         
@@ -2813,7 +2835,7 @@ Function Get-RiskyGroupMemberships {
                         default { 5 }
                     }
                 }
-            }, @{Expression = {-not $_.Enabled}}, DaysSinceLastLogon -Descending)
+            }, @{Expression = {-not $_.Enabled}}, @{Expression = "DaysSinceLastLogon"; Descending = $true})
         
         # Enhanced statistics logging
         if ($UniqueRiskyUsers.Count -gt 0) {
@@ -4155,130 +4177,120 @@ Function Get-SYSVOLHealthCheck {
 Function Get-DNSHealthAnalysis {
     [CmdletBinding()]
     param()
-    
-    try {
-        Write-ADReportLog -Message "Analyzing DNS health..." -Type Info -Terminal
-        
-        $DNSHealth = [System.Collections.Generic.List[object]]::new()
-        $Domain = Get-ADDomain
-        
-        # Check DNS zones - only if DNS cmdlets are available
-        $DNSZones = $null
-        try {
-            if (Get-Command Get-DnsServerZone -ErrorAction SilentlyContinue) {
-                $DNSZones = Get-DnsServerZone -ComputerName $Domain.PDCEmulator -ErrorAction SilentlyContinue
-            } else {
-                Write-ADReportLog -Message "DNS Server cmdlets not available. Skipping DNS zone analysis." -Type Info -Terminal
-            }
-        } catch {
-            Write-ADReportLog -Message "Could not query DNS zones: $($_.Exception.Message)" -Type Warning -Terminal
-        }
-        
-        if ($DNSZones) {
-            # Group zones by type for tree structure
-            $forwardZones = $DNSZones | Where-Object { -not $_.IsReverseLookupZone }
-            $reverseZones = $DNSZones | Where-Object { $_.IsReverseLookupZone }
-            
-            # Process Forward Zones
-            foreach ($zone in $forwardZones) {
-                $issuesList = [System.Collections.ArrayList]::new()
-                
-                # Security check
-                if ($zone.DynamicUpdate -eq "NonsecureAndSecure") {
-                    $issuesList.Add("Allows non-secure dynamic updates") | Out-Null
-                    $status = "Security Risk"
-                } else {
-                    $status = "Healthy"
-                }
-                
-                # Aging/Scavenging check
-                if ($zone.AgingEnabled) {
-                    $scavengingEnabled = $true
-                    $noRefreshInterval = $zone.NoRefreshInterval
-                    $refreshInterval = $zone.RefreshInterval
-                } else {
-                    $issuesList.Add("Scavenging not enabled") | Out-Null
-                    if ($status -eq "Healthy") { $status = "Warning" }
-                    $scavengingEnabled = $false
-                }
-                
-                $DNSHealth.Add([PSCustomObject]@{
-                    Category = "Forward Zones"
-                    ZoneName = $zone.ZoneName
-                    Type = "Forward Lookup"
-                    ZoneType = $zone.ZoneType
-                    IsDsIntegrated = $zone.IsDsIntegrated
-                    DynamicUpdate = $zone.DynamicUpdate
-                    Status = $status
-                    Issues = if ($issuesList.Count -gt 0) { $issuesList -join "; " } else { "None" }
-                    ScavengingEnabled = $scavengingEnabled
-                    NoRefreshInterval = if ($scavengingEnabled) { $noRefreshInterval } else { "N/A" }
-                    RefreshInterval = if ($scavengingEnabled) { $refreshInterval } else { "N/A" }
-                })
-            }
-            
-            # Process Reverse Zones
-            foreach ($zone in $reverseZones) {
-                $issuesList = [System.Collections.ArrayList]::new()
-                
-                if ($zone.DynamicUpdate -eq "NonsecureAndSecure") {
-                    $issuesList.Add("Allows non-secure dynamic updates") | Out-Null
-                    $status = "Security Risk"
-                } else {
-                    $status = "Healthy"
-                }
-                
-                if ($zone.AgingEnabled) {
-                    $scavengingEnabled = $true
-                    $noRefreshInterval = $zone.NoRefreshInterval
-                    $refreshInterval = $zone.RefreshInterval
-                } else {
-                    $issuesList.Add("Scavenging not enabled") | Out-Null
-                    if ($status -eq "Healthy") { $status = "Warning" }
-                    $scavengingEnabled = $false
-                }
-                
-                $DNSHealth.Add([PSCustomObject]@{
-                    Category = "Reverse Zones"
-                    ZoneName = $zone.ZoneName
-                    Type = "Reverse Lookup"
-                    ZoneType = $zone.ZoneType
-                    IsDsIntegrated = $zone.IsDsIntegrated
-                    DynamicUpdate = $zone.DynamicUpdate
-                    Status = $status
-                    Issues = if ($issuesList.Count -gt 0) { $issuesList -join "; " } else { "None" }
-                    ScavengingEnabled = $scavengingEnabled
-                    NoRefreshInterval = if ($scavengingEnabled) { $noRefreshInterval } else { "N/A" }
-                    RefreshInterval = if ($scavengingEnabled) { $refreshInterval } else { "N/A" }
-                })
-            }
-        }
-        
-        # Add DNS Health Summary
-        $DNSHealth.Add([PSCustomObject]@{
+
+    $summaryRow = {
+        param($Status, $Issues)
+        [PSCustomObject]@{
             Category = "DNS Health Summary"
             ZoneName = "Overall Status"
             Type = "System Check"
             ZoneType = "N/A"
-            IsDsIntegrated = "N/A" 
+            IsDsIntegrated = "N/A"
             DynamicUpdate = "N/A"
-            Status = if ($DNSHealth.Status -contains "Security Risk") { "Critical" } 
-                    elseif ($DNSHealth.Status -contains "Warning") { "Warning" }
-                    else { "Healthy" }
-            Issues = "Stale records check required"
+            Status = $Status
+            Issues = $Issues
             ScavengingEnabled = "N/A"
             NoRefreshInterval = "N/A"
             RefreshInterval = "N/A"
-        })
-        
+        }
+    }
+
+    try {
+        Write-ADReportLog -Message "Analyzing DNS health..." -Type Info -Terminal
+        $DNSHealth = [System.Collections.Generic.List[object]]::new()
+        $dnsServer = (Get-ADDomain -ErrorAction Stop).PDCEmulator
+
+        if (-not (Get-Command Get-DnsServerZone -ErrorAction SilentlyContinue)) {
+            Write-ADReportLog -Message "DNS Server cmdlets not available. Skipping DNS zone analysis." -Type Warning -Terminal
+            return @(& $summaryRow "Not checked" "DNS Server cmdlets (RSAT) are not installed on this computer")
+        }
+        try {
+            # Automatisch angelegte Zonen und TrustAnchors sind nicht konfigurierbar
+            $DNSZones = @(Get-DnsServerZone -ComputerName $dnsServer -ErrorAction Stop | Where-Object { -not $_.IsAutoCreated -and $_.ZoneName -ne 'TrustAnchors' })
+        } catch {
+            Write-ADReportLog -Message "Could not query DNS zones: $($_.Exception.Message)" -Type Warning -Terminal
+            return @(& $summaryRow "Not checked" "DNS zones on $dnsServer could not be read: $($_.Exception.Message)")
+        }
+
+        foreach ($zone in ($DNSZones | Sort-Object IsReverseLookupZone, ZoneName)) {
+            $issues = [System.Collections.Generic.List[string]]::new()
+            $securityRisk = $false
+            if ([string]$zone.DynamicUpdate -eq "NonsecureAndSecure") { $issues.Add("Allows non-secure dynamic updates"); $securityRisk = $true }
+            if ([string]$zone.SecureSecondaries -eq "TransferAnyServer") { $issues.Add("Zone transfer allowed to any server"); $securityRisk = $true }
+
+            # Alterung liefert nur Get-DnsServerZoneAging, nicht Get-DnsServerZone
+            $aging = $null
+            $scavenging = "N/A"
+            if ([string]$zone.ZoneType -eq "Primary") {
+                try {
+                    $aging = Get-DnsServerZoneAging -ComputerName $dnsServer -Name $zone.ZoneName -ErrorAction Stop
+                    $scavenging = [bool]$aging.AgingEnabled
+                    # Ohne dynamische Updates gibt es keine veraltenden Einträge
+                    if (-not $aging.AgingEnabled -and [string]$zone.DynamicUpdate -ne "None") { $issues.Add("Scavenging not enabled") }
+                } catch {
+                    $scavenging = "Unknown"
+                    $issues.Add("Aging settings not readable: $($_.Exception.Message)")
+                }
+            }
+
+            $DNSHealth.Add([PSCustomObject]@{
+                Category = if ($zone.IsReverseLookupZone) { "Reverse Zones" } else { "Forward Zones" }
+                ZoneName = $zone.ZoneName
+                Type = if ($zone.IsReverseLookupZone) { "Reverse Lookup" } else { "Forward Lookup" }
+                ZoneType = $zone.ZoneType
+                IsDsIntegrated = $zone.IsDsIntegrated
+                DynamicUpdate = $zone.DynamicUpdate
+                Status = if ($securityRisk) { "Security Risk" } elseif ($issues.Count -gt 0) { "Warning" } else { "Healthy" }
+                Issues = if ($issues.Count -gt 0) { $issues -join "; " } else { "None" }
+                ScavengingEnabled = $scavenging
+                NoRefreshInterval = if ($scavenging -eq $true) { $aging.NoRefreshInterval } else { "N/A" }
+                RefreshInterval = if ($scavenging -eq $true) { $aging.RefreshInterval } else { "N/A" }
+            })
+        }
+
+        $riskCount = @($DNSHealth | Where-Object { $_.Status -eq "Security Risk" }).Count
+        $warningCount = @($DNSHealth | Where-Object { $_.Status -eq "Warning" }).Count
+        $overall = if ($DNSZones.Count -eq 0) { "Not checked" } elseif ($riskCount -gt 0) { "Critical" } elseif ($warningCount -gt 0) { "Warning" } else { "Healthy" }
+        $DNSHealth.Add((& $summaryRow $overall "$($DNSZones.Count) zones on $dnsServer checked: $riskCount with security risk, $warningCount with warnings"))
+
         Write-ADReportLog -Message "DNS health analysis completed. $($DNSHealth.Count) items analyzed." -Type Info -Terminal
-        return $DNSHealth
-        
+        return $DNSHealth.ToArray()
     } catch {
-        $ErrorMessage = "Error analyzing DNS health: $($_.Exception.Message)"
-        Write-ADReportLog -Message $ErrorMessage -Type Error
+        Write-ADReportLog -Message "Error analyzing DNS health: $($_.Exception.Message)" -Type Error
         return $null
     }
+}
+
+# Schema-Erweiterungen: Objekte des Basisschemas tragen systemFlags-Bit 0x10, Microsoft-Produkte nutzen den OID-Zweig 1.2.840.113556.1
+Function Get-ADSchemaOrigin {
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)]$SchemaObject)
+
+    if ([int64]"0$($SchemaObject.systemFlags)" -band 16) { return "Base" }
+    $oid = if ($SchemaObject.attributeID) { [string]$SchemaObject.attributeID } else { [string]$SchemaObject.governsID }
+    if (-not $oid) { return "Base" }
+    if ($oid -like '1.2.840.113556.1.*' -and $oid -notlike '1.2.840.113556.1.8000.*') { return "Microsoft" }
+    return "ThirdParty"
+}
+
+# Liest die Kerberos-Richtlinie aus der Default Domain Policy (GptTmpl.inf); leere Hashtable = nicht gesetzt oder nicht lesbar
+Function Get-ADKerberosPolicy {
+    [CmdletBinding()]
+    param()
+
+    $values = @{}
+    try {
+        $dnsRoot = (Get-ADDomain -ErrorAction Stop).DNSRoot
+        $path = "\\$dnsRoot\SYSVOL\$dnsRoot\Policies\{31B2F340-016D-11D2-945F-00C04FB984F9}\MACHINE\Microsoft\Windows NT\SecEdit\GptTmpl.inf"
+        $section = ''
+        foreach ($line in @(Get-Content -LiteralPath $path -ErrorAction Stop)) {
+            if ($line -match '^\s*\[(.+)\]\s*$') { $section = $matches[1]; continue }
+            if ($section -eq 'Kerberos Policy' -and $line -match '^\s*(\w+)\s*=\s*(\d+)\s*$') { $values[$matches[1]] = [int]$matches[2] }
+        }
+    } catch {
+        Write-ADReportLog -Message "Kerberos-Richtlinie nicht lesbar: $($_.Exception.Message)" -Type Warning
+    }
+    return $values
 }
 
 # --- Backup & Recovery Readiness ---
@@ -4405,11 +4417,11 @@ Function Get-SchemaAnalysis {
             }
             31 = @{
                 Name = "Windows Server 2003 R2" 
-                Details = "Supports Read-Only Domain Controllers"
+                Details = "Adds DFS Replication, Print Management and UNIX identity attributes"
             }
             44 = @{
                 Name = "Windows Server 2008"
-                Details = "Supports Fine-Grained Password Policies"
+                Details = "Supports Read-Only Domain Controllers, Fine-Grained Password Policies"
             }
             47 = @{
                 Name = "Windows Server 2008 R2"
@@ -4445,19 +4457,29 @@ Function Get-SchemaAnalysis {
                 Status = "Active"
                 IsCurrent = $true
             })
+        } else {
+            $SchemaAnalysis.Add([PSCustomObject]@{
+                Name = "Unknown schema version $($Schema.objectVersion)"
+                Details = "Schema version is not known to this tool"
+                Status = "Active"
+                IsCurrent = $true
+            })
         }
-        
-        # Count custom schema extensions
-        $AllSchemaObjects = Get-ADObject -Filter * -SearchBase $SchemaNC -Properties whenCreated, adminDescription
-        $CustomSchema = @($AllSchemaObjects | Where-Object { 
-            $_.whenCreated -and 
-            $_.adminDescription -notlike "Microsoft*" -and 
-            $_.Name -notlike "ms-*" 
-        })
-        
+
+        # Schema-Erweiterungen zählen
+        $AllSchemaObjects = @(Get-ADObject -Filter * -SearchBase $SchemaNC -Properties whenCreated, systemFlags, attributeID, governsID)
+        $schemaOrigins = $AllSchemaObjects | Group-Object { Get-ADSchemaOrigin -SchemaObject $_ } -AsHashTable -AsString
+        $thirdParty = @(if ($schemaOrigins -and $schemaOrigins.ContainsKey('ThirdParty')) { $schemaOrigins['ThirdParty'] })
+        $microsoftExtensions = @(if ($schemaOrigins -and $schemaOrigins.ContainsKey('Microsoft')) { $schemaOrigins['Microsoft'] })
         $SchemaAnalysis.Add([PSCustomObject]@{
-            Name = "Custom Extensions"
-            Details = "$($CustomSchema.Count) custom schema objects found"
+            Name = "Third-party Extensions"
+            Details = "$($thirdParty.Count) schema objects outside the Microsoft OID range" + $(if ($thirdParty.Count -gt 0) { ": $((@($thirdParty | Sort-Object Name | Select-Object -First 15).Name) -join ', ')" } else { "" })
+            Status = "Info"
+            IsCurrent = $true
+        })
+        $SchemaAnalysis.Add([PSCustomObject]@{
+            Name = "Microsoft Product Extensions"
+            Details = "$($microsoftExtensions.Count) schema objects added after the base schema (e.g. Exchange, SCCM, LAPS)"
             Status = "Info"
             IsCurrent = $true
         })
@@ -4862,26 +4884,30 @@ Function Get-QuotasAndLimits {
         
         $LargeTokenUsers = @(Get-ADUser -Filter * -Properties MemberOf -ErrorAction SilentlyContinue | Where-Object { $_.MemberOf.Count -gt 100 })
         
+        $KerberosPolicy = Get-ADKerberosPolicy
+        $ticketAge = $KerberosPolicy['MaxTicketAge']
+        $renewAge = $KerberosPolicy['MaxRenewAge']
+        
         $QuotaAnalysis.Add([PSCustomObject]@{
             Category = "4. Kerberos Configuration"
             Subcategory = "4.1 Ticket Lifetimes"
             Component = "4.1.1 MaxTicketAge → Max Ticket Age"
-            CurrentValue = "10 hours (Standard)"
-            RecommendedValue = "8-24 hours"
-            Status = "Standard"
-            Description = "Maximum lifetime of Kerberos service tickets"
-            Remediation = "Monitor for authentication issues if modified"
+            CurrentValue = if ($null -ne $ticketAge) { "$ticketAge hours" } else { "Not determined" }
+            RecommendedValue = "10 hours or less"
+            Status = if ($null -eq $ticketAge) { "Unknown" } elseif ($ticketAge -eq 0 -or $ticketAge -gt 10) { "Review" } else { "OK" }
+            Description = "Maximum lifetime of Kerberos user tickets (TGT) in the Default Domain Policy"
+            Remediation = if ($null -eq $ticketAge) { "Check the Kerberos policy in the Default Domain Policy" } elseif ($ticketAge -eq 0 -or $ticketAge -gt 10) { "Reduce the ticket lifetime to 10 hours" } else { "No action required" }
         })
         
         $QuotaAnalysis.Add([PSCustomObject]@{
             Category = "4. Kerberos Configuration"
             Subcategory = "4.1 Ticket Lifetimes"
             Component = "4.1.2 MaxRenewalAge → Max Renewal Age"
-            CurrentValue = "7 days (Standard)"
-            RecommendedValue = "7-30 days"
-            Status = "Standard"
-            Description = "Maximum time a ticket can be renewed"
-            Remediation = "Standard configuration is appropriate"
+            CurrentValue = if ($null -ne $renewAge) { "$renewAge days" } else { "Not determined" }
+            RecommendedValue = "7 days or less"
+            Status = if ($null -eq $renewAge) { "Unknown" } elseif ($renewAge -eq 0 -or $renewAge -gt 7) { "Review" } else { "OK" }
+            Description = "Maximum time a ticket can be renewed (Default Domain Policy)"
+            Remediation = if ($null -eq $renewAge) { "Check the Kerberos policy in the Default Domain Policy" } elseif ($renewAge -eq 0 -or $renewAge -gt 7) { "Reduce the renewal period to 7 days" } else { "No action required" }
         })
         
         $QuotaAnalysis.Add([PSCustomObject]@{
@@ -5105,9 +5131,9 @@ Function Get-QuotasAndLimits {
         # Schema Analysis
         Write-ADReportLog -Message "Analyzing Schema Extensions..." -Type Info -Terminal
         
-        $Schema = @(Get-ADObject -SearchBase ((Get-ADRootDSE).schemaNamingContext) -Filter "objectClass -eq 'attributeSchema'" -ErrorAction SilentlyContinue)
+        $Schema = @(Get-ADObject -SearchBase ((Get-ADRootDSE).schemaNamingContext) -Filter "objectClass -eq 'attributeSchema'" -Properties systemFlags, attributeID -ErrorAction SilentlyContinue)
         if ($Schema) {
-            $CustomAttributes = @($Schema | Where-Object { $_.Name -notmatch '^ms-' -and $_.Name -notmatch '^ou' -and $_.Name -notmatch '^system' })
+            $CustomAttributes = @($Schema | Where-Object { (Get-ADSchemaOrigin -SchemaObject $_) -eq 'ThirdParty' })
             $SchemaVersion = (Get-ADObject -Identity ((Get-ADRootDSE).schemaNamingContext) -Properties objectVersion -ErrorAction SilentlyContinue).objectVersion
             
             $QuotaAnalysis.Add([PSCustomObject]@{
@@ -5615,21 +5641,22 @@ Function Get-ReplicationStatus {
         Write-ADReportLog -Message "Checking replication failures..." -Type Info -Terminal
         foreach ($DC in $DomainControllers) {
             try {
-                $ReplicationFailures = Get-ADReplicationFailure -Target $DC.HostName -ErrorAction SilentlyContinue
+                # Einträge ohne offene Fehler (FailureCount 0) sind bereits behobene Störungen
+                $ReplicationFailures = @(Get-ADReplicationFailure -Target $DC.HostName -ErrorAction Stop | Where-Object { $_.FailureCount -gt 0 })
                 
-                if ($ReplicationFailures) {
+                if ($ReplicationFailures.Count -gt 0) {
                     foreach ($failure in $ReplicationFailures) {
                         $ReplicationData.Add([PSCustomObject]@{
                             Category = "Replication Failures"
                             SourceDC = $DC.Name
-                            TargetDC = $failure.Partner
-                            Partition = $failure.PartitionDN
+                            TargetDC = ($failure.Partner -replace "^CN=NTDS Settings,CN=([^,]+),.*", '$1')
+                            Partition = "All Partitions"
                             Status = "ERROR"
                             ErrorType = $failure.FailureType
                             ErrorCount = $failure.FailureCount
                             FirstFailure = $failure.FirstFailureTime
-                            LastFailure = $failure.LastFailureTime
-                            Details = $failure.LastError
+                            LastFailure = $null
+                            Details = "Last error: $($failure.LastError)"
                         })
                     }
                 } else {
@@ -5667,7 +5694,7 @@ Function Get-ReplicationStatus {
         Write-ADReportLog -Message "Collecting replication partner metadata..." -Type Info -Terminal
         foreach ($DC in $DomainControllers) {
             try {
-                $PartnerMetadata = Get-ADReplicationPartnerMetadata -Target $DC.HostName -ErrorAction SilentlyContinue
+                $PartnerMetadata = Get-ADReplicationPartnerMetadata -Target $DC.HostName -Partition '*' -ErrorAction Stop
                 
                 if ($PartnerMetadata) {
                     foreach ($partner in $PartnerMetadata) {
@@ -5690,6 +5717,7 @@ Function Get-ReplicationStatus {
                             }
                         }
                         
+                        if ($partner.ConsecutiveReplicationFailures -gt 0 -and $syncStatus -ne "CRITICAL") { $syncStatus = "ERROR" }
                         $ReplicationData.Add(([PSCustomObject]@{
                             Category = "Partner Metadata"
                             SourceDC = $DC.Name
@@ -5698,14 +5726,26 @@ Function Get-ReplicationStatus {
                             Status = $syncStatus
                             ErrorType = if ($partner.ConsecutiveReplicationFailures -gt 0) { "Consecutive Failures" } else { "None" }
                             ErrorCount = $partner.ConsecutiveReplicationFailures
-                            FirstFailure = $partner.LastReplicationAttempt
-                            LastFailure = $partner.LastReplicationSuccess
-                            Details = "Last sync: $timeSinceLastSync ago | Last success: $($partner.LastReplicationSuccess)"
+                            FirstFailure = $null
+                            LastFailure = if ($partner.ConsecutiveReplicationFailures -gt 0) { $partner.LastReplicationAttempt } else { $null }
+                            Details = "Last sync: $timeSinceLastSync ago | Last success: $($partner.LastReplicationSuccess) | Last attempt: $($partner.LastReplicationAttempt)"
                         }))
                     }
                 }
             } catch {
-                Write-Warning "Error retrieving partner metadata for $($DC.Name): $($_.Exception.Message)"
+                Write-ADReportLog -Message "Error retrieving partner metadata for $($DC.Name): $($_.Exception.Message)" -Type Warning
+                $ReplicationData.Add([PSCustomObject]@{
+                    Category = "Partner Metadata"
+                    SourceDC = $DC.Name
+                    TargetDC = "N/A"
+                    Partition = "N/A"
+                    Status = "ERROR"
+                    ErrorType = "Query Error"
+                    ErrorCount = 1
+                    FirstFailure = $null
+                    LastFailure = $null
+                    Details = "Partner metadata not readable: $($_.Exception.Message)"
+                })
             }
         }
         
@@ -6628,9 +6668,12 @@ Function Get-NestedGroups {
         $NestedGroupResults = [System.Collections.ArrayList]@()
         
         # Initialize hierarchy tracking
+        # Gruppennamen sind nur je OU eindeutig - bei Dubletten den Anmeldenamen ergänzen
+        $duplicateNames = @($Groups | Group-Object Name | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name })
         foreach ($group in $Groups) {
-            $NameByDN[[string]$group.DistinguishedName] = $group.Name
-            $GroupHierarchy[$group.Name] = @{
+            $groupKey = if ($group.Name -in $duplicateNames) { "$($group.Name) ($($group.SamAccountName))" } else { [string]$group.Name }
+            $NameByDN[[string]$group.DistinguishedName] = $groupKey
+            $GroupHierarchy[$groupKey] = @{
                 Group = $group
                 Parents = @()
                 Children = @()
@@ -6642,13 +6685,14 @@ Function Get-NestedGroups {
         
         # Map parent-child relationships
         foreach ($group in $Groups) {
+            $groupKey = $NameByDN[[string]$group.DistinguishedName]
             if ($group.MemberOf) {
                 foreach ($parentDN in $group.MemberOf) {
                     # Gruppen anderer Domänen sind nicht geladen und werden übersprungen
                     $parentName = $NameByDN[[string]$parentDN]
                     if ($parentName) {
-                        $GroupHierarchy[$group.Name].Parents += $parentName
-                        $GroupHierarchy[$parentName].Children += $group.Name
+                        $GroupHierarchy[$groupKey].Parents += $parentName
+                        $GroupHierarchy[$parentName].Children += $groupKey
                     }
                 }
             }
@@ -6719,13 +6763,14 @@ Function Get-NestedGroups {
         
         # Analyze each group's nesting characteristics
         foreach ($group in $Groups) {
-            if ($group.MemberOf.Count -gt 0 -or $GroupHierarchy[$group.Name].Children.Count -gt 0) {
+            $groupKey = $NameByDN[[string]$group.DistinguishedName]
+            if ($group.MemberOf.Count -gt 0 -or $GroupHierarchy[$groupKey].Children.Count -gt 0) {
                 
                 # Calculate nesting metrics
-                $nestingLevel = Get-GroupLevel $group.Name
-                $totalConnections = $group.MemberOf.Count + $GroupHierarchy[$group.Name].Children.Count
-                $GroupHierarchy[$group.Name].Level = $nestingLevel
-                $GroupHierarchy[$group.Name].Interconnections = $totalConnections
+                $nestingLevel = Get-GroupLevel $groupKey
+                $totalConnections = $group.MemberOf.Count + $GroupHierarchy[$groupKey].Children.Count
+                $GroupHierarchy[$groupKey].Level = $nestingLevel
+                $GroupHierarchy[$groupKey].Interconnections = $totalConnections
                 
                 # Risk assessment based on complexity
                 $riskLevel = ""
@@ -6743,10 +6788,10 @@ Function Get-NestedGroups {
                 
                 # Generate tree visualization for this group's hierarchy
                 $treeStructure = ""
-                if ($GroupHierarchy[$group.Name].Parents.Count -eq 0) {
-                    $treeStructure = Get-TreePath $group.Name
+                if ($GroupHierarchy[$groupKey].Parents.Count -eq 0) {
+                    $treeStructure = Get-TreePath $groupKey
                 } else {
-                    $treeStructure = "Child of: " + ($GroupHierarchy[$group.Name].Parents -join ", ")
+                    $treeStructure = "Child of: " + ($GroupHierarchy[$groupKey].Parents -join ", ")
                 }
                 
                 # Security and management recommendations
@@ -6794,10 +6839,10 @@ Function Get-NestedGroups {
                     GroupCategory = [string]$group.GroupCategory
                     NestingLevel = [int]$nestingLevel
                     ParentGroups = [int]$group.MemberOf.Count
-                    ChildGroups = [int]$GroupHierarchy[$group.Name].Children.Count
+                    ChildGroups = [int]$GroupHierarchy[$groupKey].Children.Count
                     TotalInterconnections = [int]$totalConnections
-                    ParentGroupNames = [string](($GroupHierarchy[$group.Name].Parents | Select-Object -First 5) -join "; ")
-                    ChildGroupNames = [string](($GroupHierarchy[$group.Name].Children | Select-Object -First 5) -join "; ")
+                    ParentGroupNames = [string](($GroupHierarchy[$groupKey].Parents | Select-Object -First 5) -join "; ")
+                    ChildGroupNames = [string](($GroupHierarchy[$groupKey].Children | Select-Object -First 5) -join "; ")
                     RiskLevel = [string]$riskLevel
                     SecurityImpact = [string]"Complex nesting creates inheritance chains affecting access control and audit trails"
                     ManagementComplexity = [string]$managementComplexity
@@ -6857,68 +6902,19 @@ Function Get-ServiceAccountsOverview {
     try {
         Write-ADReportLog -Message "Generating comprehensive Service Accounts overview..." -Type Info -Terminal
         
-        # Identify service accounts through various criteria
         $PotentialServiceAccounts = [System.Collections.Generic.List[object]]::new()
-        $knownDns = [System.Collections.Generic.HashSet[string]]::new()
         
-        # 1. Name-based identification (common service account naming patterns)
-        $NamePatterns = @(
-            '*svc*', '*service*', '*sql*', '*iis*', '*app*', '*web*', '*batch*', '*task*', 
-            '*auto*', '*sched*', '*daemon*', '*system*', '*admin*', '*db*', '*database*',
-            'Administrator', 'krbtgt', '*admin*' # Hinzugefügt: Standard Admin und Kerberos Ticket Granting Account
-        )
-        
-        # Get all users and filter afterwards to avoid multiple AD queries
         $AllUsers = Get-ADUser -Filter * -Properties Description, LastLogonDate, 
             PasswordLastSet, ServicePrincipalName, PasswordNeverExpires, Enabled, whenCreated, 
             Department, AccountExpirationDate, LockedOut, BadLogonCount -ErrorAction Stop
-            
-        # Spezielle AD-Konten direkt hinzufügen
-        $SpecialAccounts = $AllUsers | Where-Object { 
-            $_.SamAccountName -eq "Administrator" -or 
-            $_.SamAccountName -eq "krbtgt" -or
-            $_.SamAccountName -like "*admin*"
-        }
-        foreach($specialAccount in $SpecialAccounts) {
-            if ($knownDns.Add([string]$specialAccount.DistinguishedName)) {
-                $PotentialServiceAccounts.AddRange(@($specialAccount))
-                Write-ADReportLog -Message "Found special account: $($specialAccount.Name)" -Type Info
-            }
-        }
-            
-        # Name pattern matching
-        foreach($pattern in $NamePatterns) {
-            $matchedUsers = $AllUsers | Where-Object { $_.Name -like $pattern }
-            foreach($user in $matchedUsers) {
-                if ($knownDns.Add([string]$user.DistinguishedName)) {
-                    $PotentialServiceAccounts.AddRange(@($user))
-                    Write-ADReportLog -Message "Account '$($user.Name)' matched name pattern '$pattern'" -Type Info
-                }
-            }
-        }
-        
-        # SPN check
-        $SPNAccounts = $AllUsers | Where-Object { $_.ServicePrincipalName.Count -gt 0 }
-        foreach($user in $SPNAccounts) {
-            if ($knownDns.Add([string]$user.DistinguishedName)) {
-                $PotentialServiceAccounts.AddRange(@($user))
-                Write-ADReportLog -Message "Account '$($user.Name)' has $($user.ServicePrincipalName.Count) SPNs" -Type Info
-            }
-        }
-        
-        # Description pattern matching
-        $DescriptionPatterns = @(
-            '*service*', '*application*', '*sql*', '*database*', '*automated*', '*system*',
-            '*batch*', '*scheduled*', '*task*', '*daemon*', '*process*', '*admin*'
-        )
-        
-        foreach($pattern in $DescriptionPatterns) {
-            $matchedUsers = $AllUsers | Where-Object { $_.Description -like $pattern }
-            foreach($user in $matchedUsers) {
-                if ($knownDns.Add([string]$user.DistinguishedName)) {
-                    $PotentialServiceAccounts.AddRange(@($user))
-                    Write-ADReportLog -Message "Account '$($user.Name)' matched description pattern '$pattern'" -Type Info
-                }
+        $detectionReasons = @{}
+        foreach ($user in $AllUsers) {
+            $reasons = @(Get-ADServiceAccountMatch -Account $user)
+            # RID 500 = Administrator, 502 = krbtgt (unabhängig von Sprache und Umbenennung)
+            if ([string]$user.SID -match '-(500|502)$') { $reasons = @("Built-in privileged account") + $reasons }
+            if ($reasons.Count -gt 0) {
+                $detectionReasons[[string]$user.DistinguishedName] = $reasons
+                $PotentialServiceAccounts.Add($user)
             }
         }
 
@@ -6965,7 +6961,7 @@ Function Get-ServiceAccountsOverview {
             $riskFactors = [System.Collections.ArrayList]@()
             
             # Special account risks
-            if ($account.SamAccountName -eq "Administrator" -or $account.SamAccountName -eq "krbtgt") {
+            if ([string]$account.SID -match '-(500|502)$') {
                 $riskScore += 4
                 [void]$riskFactors.Add("Built-in privileged account")
             }
@@ -7014,33 +7010,6 @@ Function Get-ServiceAccountsOverview {
                 default { "Low" }
             }
 
-            # Detection reasoning with detailed patterns
-            $detectionReason = [System.Collections.ArrayList]@()
-            
-            # Special account detection
-            if ($account.SamAccountName -eq "Administrator" -or $account.SamAccountName -eq "krbtgt") {
-                [void]$detectionReason.Add("Built-in privileged account")
-            }
-            
-            # Name pattern matches
-            foreach($pattern in $NamePatterns) {
-                if($account.Name -like $pattern) {
-                    [void]$detectionReason.Add("Name matches pattern '$pattern'")
-                }
-            }
-            
-            # SPN check
-            if ($account.ServicePrincipalName.Count -gt 0) {
-                [void]$detectionReason.Add("Has $($account.ServicePrincipalName.Count) Service Principal Names")
-            }
-            
-            # Description pattern matches
-            foreach($pattern in $DescriptionPatterns) {
-                if($account.Description -like $pattern) {
-                    [void]$detectionReason.Add("Description matches pattern '$pattern'")
-                }
-            }
-            
             [PSCustomObject]@{
                 Name = $account.Name
                 SamAccountName = $account.SamAccountName
@@ -7057,7 +7026,7 @@ Function Get-ServiceAccountsOverview {
                 RiskLevel = $riskLevel
                 RiskFactors = ($riskFactors -join " | ")
                 WhenCreated = $account.whenCreated
-                DetectionReason = ($detectionReason -join " | ")
+                DetectionReason = ($detectionReasons[[string]$account.DistinguishedName] -join " | ")
                 AccountExpiration = if ($account.AccountExpirationDate) { $account.AccountExpirationDate } else { "Never" }
                 IsLocked = $account.LockedOut
                 BadLogonCount = $account.BadLogonCount
@@ -7310,8 +7279,9 @@ Function Get-CompromiseIndicators {
         try {
             Write-ADReportLog -Message "Analyzing service account activities..." -Type Info
             $ProcessedAccounts.Clear()  # Ein Konto kann mehrere Indikatoren haben
-            $SuspiciousServiceAccounts = Get-ADUser -Filter "Name -like '*svc*' -or Name -like '*service*' -or Name -like '*srv*' -or Name -like '*dienst*'" -Properties LastLogonDate, PasswordLastSet, DisplayName, ServicePrincipalNames, UserAccountControl -ErrorAction SilentlyContinue |
+            $SuspiciousServiceAccounts = Get-ADUser -Filter 'Enabled -eq $true' -Properties LastLogonDate, PasswordLastSet, DisplayName, Description, ServicePrincipalName -ErrorAction SilentlyContinue |
                 Where-Object { 
+                    @(Get-ADServiceAccountMatch -Account $_).Count -gt 0 -and
                     $null -ne $_.LastLogonDate -and 
                     $_.LastLogonDate -gt (Get-Date).AddDays(-7) -and
                     $_.SamAccountName -notin $ProcessedAccounts
@@ -7324,12 +7294,12 @@ Function Get-CompromiseIndicators {
                         TreeStructure = "🔍 COMPROMISE INDICATORS ANALYSIS ► 🛠️ Service Account Activity ► $($user.SamAccountName)"
                         AccountName = $user.SamAccountName
                         DisplayName = $(if ($user.DisplayName) { $user.DisplayName } else { $user.SamAccountName })
-                        IndicatorType = "Service Account Interactive Login"
-                        Details = "Service account logged in interactively on $($user.LastLogonDate.ToString('yyyy-MM-dd HH:mm:ss'))"
-                        Severity = "High"
-                        RiskLevel = "High"
-                        SecurityImpact = "Service accounts should not log in interactively - possible compromise"
-                        Recommendation = "Verify legitimacy of interactive login and review service account security"
+                        IndicatorType = "Service Account Activity"
+                        Details = "Service account was active on $($user.LastLogonDate.ToString('yyyy-MM-dd HH:mm:ss'))"
+                        Severity = "Info"
+                        RiskLevel = "Info"
+                        SecurityImpact = "Logon type is not stored in Active Directory - activity alone is no indicator of compromise"
+                        Recommendation = "Check Security event 4624 (logon type 2 or 10) on the target systems for interactive logons"
                         ComplianceNote = "Service accounts should only be used for automated processes"
                         Timestamp = $user.LastLogonDate.ToString("yyyy-MM-dd HH:mm:ss")
                     })
@@ -7338,9 +7308,9 @@ Function Get-CompromiseIndicators {
                 $Results.Add([PSCustomObject]@{
                     TreeStructure = "🔍 COMPROMISE INDICATORS ANALYSIS ► 🛠️ Service Account Activity"
                     AccountName = "No Issues Found"
-                    DisplayName = "Clean - No Service Account Interactive Logins"
+                    DisplayName = "No Recent Service Account Activity"
                     IndicatorType = "Service Account Analysis"
-                    Details = "No interactive logins detected from service accounts"
+                    Details = "No service account logons in the last 7 days"
                     Severity = "Low"
                     RiskLevel = "Low"
                     SecurityImpact = "Service accounts are being used appropriately"
@@ -7669,17 +7639,16 @@ Function Get-SecurityDashboard {
         $SecurityMetrics = [System.Collections.ArrayList]::new()
         
         # 1. Password Security
-        $TotalUsers = (Get-ADUser -Filter * -ErrorAction SilentlyContinue | Measure-Object).Count
-        $PasswordNeverExpires = (Get-ADUser -Filter "PasswordNeverExpires -eq 'True'" -ErrorAction SilentlyContinue | Measure-Object).Count
+        $allUsers = @(Get-ADUser -Filter * -Properties PasswordLastSet, LastLogonDate, PasswordNeverExpires, userAccountControl -ErrorAction Stop)
+        $TotalUsers = $allUsers.Count
+        $PasswordNeverExpires = @($allUsers | Where-Object { $_.PasswordNeverExpires }).Count
         $ExpiredPasswords = (Search-ADAccount -PasswordExpired -UsersOnly -ErrorAction SilentlyContinue | Measure-Object).Count  # PasswordExpired ist berechnet und nicht filterbar
-        $ReversibleEncryption = (Get-ADUser -Filter {UserAccountControl -band 0x0080} -ErrorAction SilentlyContinue | Measure-Object).Count
-        $PasswordNotRequired = (Get-ADUser -Filter {UserAccountControl -band 0x0020} -ErrorAction SilentlyContinue | Measure-Object).Count
+        $ReversibleEncryption = @($allUsers | Where-Object { [int64]$_.userAccountControl -band 0x80 }).Count
+        $PasswordNotRequired = @($allUsers | Where-Object { [int64]$_.userAccountControl -band 0x20 }).Count
         
         # Fix for PasswordLastSet filter syntax
-        $cutoffDate = (Get-Date).AddDays(-90)
-        $WeakPasswords = (Get-ADUser -Filter * -Properties PasswordLastSet -ErrorAction SilentlyContinue | 
-            Where-Object { $_.PasswordLastSet -lt $cutoffDate } | 
-            Measure-Object).Count
+        $cutoffDate = (Get-Date).AddDays(-365)
+        $OldPasswords = @($allUsers | Where-Object { $_.Enabled -and $_.PasswordLastSet -and $_.PasswordLastSet -lt $cutoffDate }).Count
         
         $PasswordScore = 100
         if ($TotalUsers -gt 0) {
@@ -7687,38 +7656,31 @@ Function Get-SecurityDashboard {
             $PasswordScore -= [math]::Round(($ExpiredPasswords / $TotalUsers) * 15)
             $PasswordScore -= [math]::Round(($ReversibleEncryption / $TotalUsers) * 30)
             $PasswordScore -= [math]::Round(($PasswordNotRequired / $TotalUsers) * 30)
-            $PasswordScore -= [math]::Round(($WeakPasswords / $TotalUsers) * 20)
+            $PasswordScore -= [math]::Round(($OldPasswords / $TotalUsers) * 20)
         }
         
         $null = $SecurityMetrics.Add([PSCustomObject]@{
             Category = "Password Security"
             Score = [math]::Max(0, $PasswordScore)
             Status = if ($PasswordScore -ge 80) { "Good" } elseif ($PasswordScore -ge 60) { "Fair" } else { "Critical" }
-            Details = "Issues found: $PasswordNeverExpires non-expiring, $ExpiredPasswords expired, $ReversibleEncryption reversible encryption, $PasswordNotRequired not required, $WeakPasswords weak passwords"
+            Details = "Issues found: $PasswordNeverExpires non-expiring, $ExpiredPasswords expired, $ReversibleEncryption reversible encryption, $PasswordNotRequired not required, $OldPasswords older than 365 days"
             Recommendation = if ($PasswordScore -lt 80) { 
                 "Review password policies and implement stronger requirements. Consider enabling password complexity and expiration." 
             } else { 
                 "Password policies are adequate" 
             }
-            ChartData = @{
-                Labels = @("Non-expiring", "Expired", "Reversible", "Not Required", "Weak")
-                Values = @($PasswordNeverExpires, $ExpiredPasswords, $ReversibleEncryption, $PasswordNotRequired, $WeakPasswords)
-                Colors = @("#FF6384", "#36A2EB", "#FFCE56", "#4BC0C0", "#FF9F40")
-            }
         })
         
         # 2. Account Security
         $LockedUsers = (Search-ADAccount -LockedOut -UsersOnly -ErrorAction SilentlyContinue | Measure-Object).Count
-        $InactiveUsers = (Get-ADUser -Filter * -Properties LastLogonDate -ErrorAction SilentlyContinue | 
-            Where-Object { $_.LastLogonDate -and $_.LastLogonDate -lt (Get-Date).AddDays(-90) } | Measure-Object).Count
-        $KerberosDESUsers = (Get-ADUser -Filter {UserAccountControl -band 0x200000} -ErrorAction SilentlyContinue | Measure-Object).Count
-        $SmartcardNotRequired = (Get-ADUser -Filter {-not(UserAccountControl -band 0x40000)} -ErrorAction SilentlyContinue | Measure-Object).Count
+        $InactiveUsers = @($allUsers | Where-Object { $_.Enabled -and $_.LastLogonDate -and $_.LastLogonDate -lt (Get-Date).AddDays(-90) }).Count
+        $KerberosDESUsers = @($allUsers | Where-Object { [int64]$_.userAccountControl -band 0x200000 }).Count
+        $SmartcardNotRequired = @($allUsers | Where-Object { $_.Enabled -and -not ([int64]$_.userAccountControl -band 0x40000) }).Count
         
         $AccountScore = 100
         if ($TotalUsers -gt 0) {
             $AccountScore -= [math]::Round(($InactiveUsers / $TotalUsers) * 30)
             $AccountScore -= [math]::Round(($KerberosDESUsers / $TotalUsers) * 20)
-            $AccountScore -= [math]::Round(($SmartcardNotRequired / $TotalUsers) * 15)
             if ($LockedUsers -gt 5) { $AccountScore -= 15 }
         }
         
@@ -7728,14 +7690,9 @@ Function Get-SecurityDashboard {
             Status = if ($AccountScore -ge 80) { "Good" } elseif ($AccountScore -ge 60) { "Fair" } else { "Critical" }
             Details = "$InactiveUsers inactive (>90 days), $LockedUsers locked, $KerberosDESUsers using DES encryption, $SmartcardNotRequired without smartcard"
             Recommendation = if ($AccountScore -lt 80) { 
-                "Clean up inactive accounts, review security settings, and consider enforcing smartcard authentication" 
+                "Clean up inactive accounts, remove DES encryption and review locked accounts" 
             } else { 
                 "Account management is effective" 
-            }
-            ChartData = @{
-                Labels = @("Inactive", "Locked", "DES Encryption", "No Smartcard")
-                Values = @($InactiveUsers, $LockedUsers, $KerberosDESUsers, $SmartcardNotRequired)
-                Colors = @("#FF6384", "#36A2EB", "#FFCE56", "#4BC0C0")
             }
         })
         
@@ -7775,48 +7732,35 @@ Function Get-SecurityDashboard {
             } else { 
                 "Admin account security is well configured" 
             }
-            ChartData = @{
-                Labels = @("Total Admins", "Not delegable", "No smart card", "Weak Auth")
-                Values = @($PrivilegedUsers, $ProtectedAdmins, $AdminsWithoutMFA, $AdminsWithWeakAuth)
-                Colors = @("#36A2EB", "#4BC0C0", "#FF6384", "#FFCE56")
-            }
         })
         
         # 4. Group Security
-        $TotalGroups = (Get-ADGroup -Filter * -ErrorAction SilentlyContinue | Measure-Object).Count
         $EmptyGroups = 0
         $NestedGroups = 0
-        $UnprotectedGroups = 0
         
-        $allGroupObjects = @(Get-ADGroup -Filter * -Properties adminCount, Members, MemberOf -ErrorAction SilentlyContinue)
+        $allGroupObjects = @(Get-ADGroup -Filter * -Properties Members, MemberOf -ErrorAction SilentlyContinue)
+        $TotalGroups = $allGroupObjects.Count
         # Members/MemberOf auswerten statt Get-ADGroupMember je Gruppe (eine Abfrage statt tausender)
         $allGroupObjects | ForEach-Object {
             if ($_.Members.Count -eq 0 -and [string]$_.SID -notmatch '-(513|514|515|516|521)$') { $EmptyGroups++ }
             $NestedGroups += $_.MemberOf.Count
-            if ($_.adminCount -ne 1) { $UnprotectedGroups++ }
         }
         
         $GroupScore = 100
         if ($TotalGroups -gt 0) {
             $GroupScore -= [math]::Round(($EmptyGroups / $TotalGroups) * 20)
             if ($NestedGroups -gt 50) { $GroupScore -= 20 }
-            $GroupScore -= [math]::Round(($UnprotectedGroups / $TotalGroups) * 15)
         }
         
         $null = $SecurityMetrics.Add([PSCustomObject]@{
             Category = "Group Management"
             Score = [math]::Max(0, $GroupScore)
             Status = if ($GroupScore -ge 80) { "Good" } elseif ($GroupScore -ge 60) { "Fair" } else { "Critical" }
-            Details = "$EmptyGroups empty groups, $NestedGroups nested group memberships, $UnprotectedGroups unprotected groups"
+            Details = "$EmptyGroups empty groups, $NestedGroups nested group memberships"
             Recommendation = if ($GroupScore -lt 80) { 
-                "Review empty groups, simplify group nesting, and ensure proper group protection" 
+                "Review empty groups and simplify group nesting" 
             } else { 
                 "Group structure is clean" 
-            }
-            ChartData = @{
-                Labels = @("Empty Groups", "Nested Groups", "Unprotected")
-                Values = @($EmptyGroups, $NestedGroups, $UnprotectedGroups)
-                Colors = @("#FF6384", "#36A2EB", "#FFCE56")
             }
         })
         
@@ -7832,11 +7776,6 @@ Function Get-SecurityDashboard {
                 "Multiple security issues require immediate attention. Review detailed recommendations above." 
             } else { 
                 "Security posture is strong. Continue monitoring and maintaining security controls." 
-            }
-            ChartData = @{
-                Labels = @("Overall Security Score")
-                Values = @($OverallScore)
-                Colors = @(if ($OverallScore -ge 80) { "#4BC0C0" } elseif ($OverallScore -ge 60) { "#FFCE56" } else { "#FF6384" })
             }
         })
         
@@ -7976,7 +7915,7 @@ Function Get-DSGVOComplianceReport {
             if ($user.MemberOf) {
                 foreach ($groupDN in $user.MemberOf) {
                     $groupName = ($groupDN -split ',')[0] -replace 'CN=', ''
-                    if ($groupName -match 'admin|privileged|sensitive|finance|hr|payroll') {
+                    if ($groupName -match 'admin|privileged|sensitive|finance|finanz|payroll|personal|lohn|gehalt|(^|[-_. ])hr([-_. ]|$)') {
                         $sensitiveGroups.AddRange(@($groupName))
                     }
                 }
@@ -8099,12 +8038,6 @@ Function Get-LoginTimeAnalysis {
                 $flags.Add("AfterHours")
             }
             
-            if ($user.logonCount -lt 5) {
-                $riskScore += 15
-                $patterns.Add("Sehr wenige Logins")
-                $flags.Add("RareLogin")
-            }
-            
             if ($riskScore -gt 0) {
                 $LoginAnalysis.Add(([PSCustomObject]@{
                     UserName = $user.SamAccountName
@@ -8117,7 +8050,7 @@ Function Get-LoginTimeAnalysis {
                     IsWeekend = $isWeekend
                     IsNightTime = $isNightTime
                     IsOutsideBusinessHours = $isOutsideBusinessHours
-                    TotalLogonCount = $user.logonCount
+                    LogonCountThisDC = $user.logonCount
                     RiskScore = $riskScore
                     RiskLevel = if ($riskScore -ge 50) { "Hoch" } elseif ($riskScore -ge 30) { "Mittel" } else { "Niedrig" }
                     Patterns = if ($patterns.Count -gt 0) { $patterns -join " | " } else { "Normal" }
@@ -8139,7 +8072,7 @@ Function Get-LoginTimeAnalysis {
                 IsWeekend = $false
                 IsNightTime = $false
                 IsOutsideBusinessHours = $false
-                TotalLogonCount = 0
+                LogonCountThisDC = 0
                 RiskScore = 0
                 RiskLevel = "Keine"
                 Patterns = "Alle Logins innerhalb normaler Geschäftszeiten"
@@ -8533,6 +8466,13 @@ Function Get-DeletedObjectsRecovery {
         Write-ADReportLog -Message "Suche gelöschte AD-Objekte..." -Type Info
         
         $DeletedObjects = [System.Collections.Generic.List[object]]::new()
+        $queryError = $null
+        $recycleBin = $false
+        try {
+            $recycleBin = @((Get-ADOptionalFeature -Filter "Name -eq 'Recycle Bin Feature'" -ErrorAction Stop).EnabledScopes).Count -gt 0
+        } catch {
+            Write-ADReportLog -Message "Status des AD-Papierkorbs nicht lesbar: $($_.Exception.Message)" -Type Warning
+        }
         
         try {
                 
@@ -8557,7 +8497,8 @@ Function Get-DeletedObjectsRecovery {
                 $originalOU = if ($obj.LastKnownParent) { $obj.LastKnownParent } else { "Unbekannt" }
                 
                 $DeletedObjects.Add([PSCustomObject]@{
-                    ObjectName = if ($obj.DisplayName) { $obj.DisplayName } else { $obj.Name }
+                    # Der Name gelöschter Objekte endet auf Zeilenumbruch + "DEL:<GUID>"
+                    ObjectName = if ($obj.DisplayName) { $obj.DisplayName } else { ($obj.Name -replace '\s*DEL:[0-9a-f-]{36}$', '') }
                     ObjectType = $objectType
                     DeletedDate = $deletedDate.ToString("dd.MM.yyyy HH:mm:ss")
                     DeletedBy = "N/A (Event-Log erforderlich)"
@@ -8566,20 +8507,21 @@ Function Get-DeletedObjectsRecovery {
                     TombstoneLifetime = $TombstoneLifetime
                     DaysRemaining = if ($recoveryPossible) { $daysRemaining } else { 0 }
                     RecoveryPossible = if ($recoveryPossible) { "Ja" } else { "Nein - Tombstone abgelaufen" }
-                    LastModified = if ($obj.whenCreated) { $obj.whenCreated.ToString("dd.MM.yyyy") } else { "Unbekannt" }
-                    DistinguishedName = $obj.DistinguishedName
-                    Recommendation = if ($recoveryPossible) { "Wiederherstellung mit Restore-ADObject möglich" } else { "Wiederherstellung nicht mehr möglich" }
+                    Created = if ($obj.whenCreated) { $obj.whenCreated.ToString("dd.MM.yyyy") } else { "Unbekannt" }
+                    DistinguishedName = ($obj.DistinguishedName -replace '\\0ADEL:[0-9a-f-]{36}', '')
+                    Recommendation = if ($recoveryPossible) { $(if ($recycleBin) { "Wiederherstellung mit Restore-ADObject möglich" } else { "Papierkorb nicht aktiv: Restore-ADObject stellt nur Kernattribute her (ohne Gruppenmitgliedschaften)" }) } else { "Wiederherstellung nicht mehr möglich" }
                 })
             }
         } catch {
-            Write-ADReportLog -Message "FEHLER: Keine Berechtigung für Deleted Objects Container" -Type Error
+            $queryError = $_.Exception.Message
+            Write-ADReportLog -Message "Gelöschte Objekte konnten nicht gelesen werden" -Type Error
             Write-ADReportLog -Message "Erforderlich: Domain Admins oder spezielle Delegation für Deleted Objects" -Type Warning
             Write-ADReportLog -Message "Technischer Fehler: $($_.Exception.Message)" -Type Warning
         }
         
         if ($DeletedObjects.Count -eq 0) {
             $DeletedObjects.Add([PSCustomObject]@{
-                ObjectName = "Keine gelöschten Objekte"
+                ObjectName = if ($queryError) { "Abfrage fehlgeschlagen" } else { "Keine gelöschten Objekte" }
                 ObjectType = "N/A"
                 DeletedDate = "N/A"
                 DeletedBy = "N/A"
@@ -8588,9 +8530,9 @@ Function Get-DeletedObjectsRecovery {
                 TombstoneLifetime = 0
                 DaysRemaining = 0
                 RecoveryPossible = "N/A"
-                LastModified = "N/A"
+                Created = "N/A"
                 DistinguishedName = "N/A"
-                Recommendation = "Keine gelöschten Objekte gefunden oder keine Berechtigung"
+                Recommendation = if ($queryError) { "Leserecht auf den Container Deleted Objects prüfen: $queryError" } else { "Keine gelöschten Objekte gefunden" }
             })
         }
         
@@ -8868,53 +8810,12 @@ Function Get-HoneyTokens {
     try {
         Write-ADReportLog -Message "Analyzing potential honey token accounts and suspicious activities..." -Type Info -Terminal
         
-        # Initialize empty results list
-        [System.Collections.Generic.List[PSObject]]$PotentialHoneyTokens = [System.Collections.Generic.List[PSObject]]::new()
+        # Namensbestandteile, die auf Köderkonten hindeuten
+        $namePattern = '(honey|canary|decoy|(^|[-_. ])(trap|bait|fake|dummy)\d*([-_. ]|$))'
+        $descriptionPattern = '(honey\s?(pot|token|user|account)|canary|decoy|köder|lockvogel)'
         
-        # Define suspicious patterns
-        $SuspiciousPatterns = @(
-            "*honey*", "*canary*", "*trap*", "*decoy*", "*bait*", 
-            "*test*", "*dummy*", "*fake*", "*monitor*", "*audit*",
-            "*detect*", "*alert*", "*sensor*", "*probe*", "*track*",
-            "*watch*", "*guard*", "*check*", "*scan*", "*suspicious*"
-        )
-        
-        # 1. Check accounts with suspicious names
-        foreach ($pattern in $SuspiciousPatterns) {
-            $accounts = Get-ADUser -Filter "Name -like '$pattern' -or SamAccountName -like '$pattern'" -Properties Description, LastLogonDate, PasswordLastSet, PasswordNeverExpires, Enabled, whenCreated, Department, LogonCount, BadLogonCount, AccountExpirationDate, userAccountControl -ErrorAction SilentlyContinue
-            
-            if ($null -ne $accounts) {
-                foreach ($account in $accounts) {
-                    if ($null -ne $account) {
-                        $PotentialHoneyTokens.Add($account)
-                    }
-                }
-            }
-        }
-        
-        # 2. Check accounts with suspicious descriptions
-        $DescriptionBasedAccounts = Get-ADUser -Filter {
-            Description -like "*honey*" -or 
-            Description -like "*canary*" -or 
-            Description -like "*monitoring*" -or 
-            Description -like "*security*" -or 
-            Description -like "*test*" -or 
-            Description -like "*trap*" -or 
-            Description -like "*decoy*" -or 
-            Description -like "*detect*" -or 
-            Description -like "*alert*"
-        } -Properties Description, LastLogonDate, PasswordLastSet, PasswordNeverExpires, Enabled, whenCreated, Department, LogonCount, BadLogonCount, AccountExpirationDate, userAccountControl -ErrorAction SilentlyContinue
-        
-        if ($null -ne $DescriptionBasedAccounts) {
-            foreach ($account in $DescriptionBasedAccounts) {
-                if ($null -ne $account) {
-                    $PotentialHoneyTokens.Add($account)
-                }
-            }
-        }
-        
-        # Remove duplicates and null entries
-        $UniqueAccounts = $PotentialHoneyTokens | Where-Object {$null -ne $_} | Sort-Object DistinguishedName -Unique
+        $UniqueAccounts = @(Get-ADUser -Filter * -Properties Description, LastLogonDate, PasswordLastSet, PasswordNeverExpires, Enabled, whenCreated, Department -ErrorAction Stop |
+            Where-Object { "$($_.Name)" -match $namePattern -or "$($_.SamAccountName)" -match $namePattern -or "$($_.Description)" -match $descriptionPattern })
         
         # Return default object if no results found
         if ($null -eq $UniqueAccounts -or $UniqueAccounts.Count -eq 0) {
@@ -8951,9 +8852,14 @@ Function Get-HoneyTokens {
             [System.Collections.Generic.List[string]]$indicators = [System.Collections.Generic.List[string]]::new()
             
             # Add indicators based on patterns
-            if ($account.Name -match "(honey|canary|trap|decoy|bait)") { 
+            if ("$($account.Name)" -match $namePattern -or "$($account.SamAccountName)" -match $namePattern) { 
                 $suspicionScore += 5
                 $indicators.Add("Suspicious Name Pattern")
+            }
+            
+            if ("$($account.Description)" -match $descriptionPattern) {
+                $suspicionScore += 5
+                $indicators.Add("Suspicious Description")
             }
             
             if ($account.PasswordNeverExpires) {
@@ -8961,7 +8867,7 @@ Function Get-HoneyTokens {
                 $indicators.Add("Password Never Expires")
             }
             
-            if ($account.LogonCount -eq 0) {
+            if (-not $account.LastLogonDate) {
                 $suspicionScore += 3
                 $indicators.Add("Never Logged On")
             }
@@ -9354,17 +9260,7 @@ Function Get-MailEnabledGroups {
             }
             
             # Manager auflösen
-            $managerName = "None"
-            if ($group.ManagedBy) {
-                try {
-                    $manager = Get-ADUser -Identity $group.ManagedBy -Properties DisplayName -ErrorAction SilentlyContinue
-                    if ($manager) {
-                        $managerName = $manager.DisplayName
-                    }
-                } catch {
-                    $managerName = "Unknown"
-                }
-            }
+            $managerName = Get-ADNameFromDN -DistinguishedName $group.ManagedBy
             
             # Status und Empfehlungen
             $status = "Active"
@@ -9494,32 +9390,48 @@ Function Get-LargeGroups {
     try {
         Write-ADReportLog -Message "Analyzing large groups (threshold: $Threshold members)..." -Type Info -Terminal
         
-        $Groups = Get-ADGroup -Filter * -Properties GroupCategory, GroupScope, ManagedBy, whenCreated, Members -ErrorAction Stop
-        
+        $Groups = @(Get-ADGroup -Filter * -Properties ManagedBy, whenCreated, Members -ErrorAction Stop)
         $LargeGroups = [System.Collections.Generic.List[object]]::new()
         
+        # Mitglieder im Speicher auflösen: eine Abfrage statt Get-ADGroupMember je Gruppe (bricht zudem ab 5000 Mitgliedern ab)
+        $groupByDN = @{}
+        foreach ($group in $Groups) { $groupByDN[[string]$group.DistinguishedName] = $group }
+        # Primäre Gruppe (z.B. Domänen-Benutzer) steht nicht im Attribut member
+        $primaryMembers = @{}
+        foreach ($account in @(Get-ADObject -LDAPFilter '(primaryGroupID=*)' -Properties primaryGroupID -ErrorAction Stop)) {
+            $rid = [string]$account.primaryGroupID
+            if (-not $primaryMembers.ContainsKey($rid)) { $primaryMembers[$rid] = [System.Collections.Generic.List[string]]::new() }
+            $primaryMembers[$rid].Add([string]$account.DistinguishedName)
+        }
+        
         foreach ($group in $Groups) {
-            # Leere Gruppen überspringen; bei primären Gruppen (z.B. Domänen-Benutzer) ist "Members" immer leer
-            if ($group.Members.Count -eq 0 -and [string]$group.SID -notmatch '-(513|514|515|516|521)$') { continue }
-            $memberCount = @(Get-ADGroupMember -Identity $group.DistinguishedName -Recursive -ErrorAction SilentlyContinue).Count
-            
-            if ($memberCount -ge $Threshold) {
-                # Nested group analysis
-                $directMembers = @(Get-ADGroupMember -Identity $group.DistinguishedName -ErrorAction SilentlyContinue)
-                $nestedGroups = @($directMembers | Where-Object { $_.objectClass -eq "group" })
-                
-                # Manager info
-                $managerName = "None"
-                if ($group.ManagedBy) {
-                    try {
-                        $manager = Get-ADUser -Identity $group.ManagedBy -Properties DisplayName -ErrorAction SilentlyContinue
-                        if ($manager) {
-                            $managerName = $manager.DisplayName
-                        }
-                    } catch {
-                        $managerName = "Unknown"
+            $memberDNs = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+            $visitedGroups = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+            $queue = [System.Collections.Generic.Queue[object]]::new()
+            [void]$visitedGroups.Add([string]$group.DistinguishedName)
+            $queue.Enqueue($group)
+            while ($queue.Count -gt 0) {
+                $current = $queue.Dequeue()
+                foreach ($dn in $current.Members) {
+                    if ($groupByDN.ContainsKey([string]$dn)) {
+                        if ($visitedGroups.Add([string]$dn)) { $queue.Enqueue($groupByDN[[string]$dn]) }
+                    } else {
+                        [void]$memberDNs.Add([string]$dn)
                     }
                 }
+                $rid = ([string]$current.SID -split '-')[-1]
+                if ([string]$current.SID -like 'S-1-5-21-*' -and $primaryMembers.ContainsKey($rid)) { foreach ($dn in $primaryMembers[$rid]) { [void]$memberDNs.Add($dn) } }
+            }
+            $memberCount = $memberDNs.Count
+            
+            if ($memberCount -ge $Threshold) {
+                $nestedGroups = @($group.Members | Where-Object { $groupByDN.ContainsKey([string]$_) })
+                $directCount = @($group.Members).Count
+                $rid = ([string]$group.SID -split '-')[-1]
+                if ([string]$group.SID -like 'S-1-5-21-*' -and $primaryMembers.ContainsKey($rid)) { $directCount += $primaryMembers[$rid].Count }
+                
+                # Verwalter kann auch eine Gruppe sein - der Name steht bereits im DN
+                $managerName = Get-ADNameFromDN -DistinguishedName $group.ManagedBy
                 
                 # Performance impact assessment
                 $performanceImpact = "Low"
@@ -9537,21 +9449,18 @@ Function Get-LargeGroups {
                 if ($nestedGroups.Count -gt 10) {
                     $recommendations.Add("High number of nested groups may impact performance")
                 }
-                if ($group.GroupScope -eq "Global" -and $memberCount -gt 5000) {
-                    $recommendations.Add("Consider using Universal scope for large groups")
-                }
                 
                 $LargeGroups.Add([PSCustomObject]@{
                     Name = $group.Name
                     GroupCategory = $group.GroupCategory
                     GroupScope = $group.GroupScope
                     TotalMembers = $memberCount
-                    DirectMembers = $directMembers.Count
+                    DirectMembers = $directCount
                     NestedGroups = $nestedGroups.Count
                     ManagedBy = $managerName
                     WhenCreated = $group.whenCreated
                     PerformanceImpact = $performanceImpact
-                    Recommendations = if ($recommendations) { $recommendations -join "; " } else { "Monitor group size" }
+                    Recommendations = if ($recommendations.Count -gt 0) { $recommendations -join "; " } else { "Monitor group size" }
                 })
             }
         }
@@ -9605,17 +9514,7 @@ Function Get-RecentlyModifiedGroups {
             }
             
             # Manager info
-            $managerName = "None"
-            if ($group.ManagedBy) {
-                try {
-                    $manager = Get-ADUser -Identity $group.ManagedBy -Properties DisplayName -ErrorAction SilentlyContinue
-                    if ($manager) {
-                        $managerName = $manager.DisplayName
-                    }
-                } catch {
-                    $managerName = "Unknown"
-                }
-            }
+            $managerName = Get-ADNameFromDN -DistinguishedName $group.ManagedBy
             
             # Mitgliederzahl für Kontext
             $memberCount = $group.Members.Count
@@ -9836,7 +9735,7 @@ Function Get-BitLockerStatus {
                 $entries = @($RecoveryMap[$key] | Sort-Object whenCreated -Descending)
                 $recoveryCount = $entries.Count
                 $latestBackup = $entries[0].whenCreated
-                $bitlockerStatus = "Enabled"
+                $bitlockerStatus = "Key in AD"
                 $readable = @($entries | Where-Object { $_."msFVE-RecoveryPassword" })
                 if ($readable.Count -gt 0) {
                     if ($ShowFullRecoveryKey) {
@@ -9862,9 +9761,9 @@ Function Get-BitLockerStatus {
                 Recommendation = if ($RecoveryQueryError -and $bitlockerStatus -eq "Unknown") {
                     "Recovery information could not be queried: $RecoveryQueryError"
                 } elseif ($bitlockerStatus -eq "Unknown") {
-                    "Enable BitLocker encryption or back up recovery key to AD"
+                    "No readable recovery key in AD - enable BitLocker, back up the key to AD or check read permissions / Entra ID"
                 } else {
-                    "BitLocker properly configured with recovery key"
+                    "Recovery key is stored in AD. The current encryption state must be checked on the device (manage-bde -status)"
                 }
             }
         })
@@ -10139,7 +10038,7 @@ Function Get-ServiceAccountsSPN {
         Write-ADReportLog -Message "Starting analysis of accounts with SPNs..." -Type Info -Terminal
         
         # Get ALL accounts with SPNs including system accounts and computer accounts
-        $allAccounts = @(Get-ADObject -Filter {ServicePrincipalName -like '*'} -Properties ServicePrincipalName, Description, ObjectClass, whenCreated, Name, DistinguishedName -ErrorAction Stop)
+        $allAccounts = @(Get-ADObject -Filter {ServicePrincipalName -like '*'} -Properties ServicePrincipalName, Description, ObjectClass, whenCreated, lastLogonTimestamp, pwdLastSet, userAccountControl -ErrorAction Stop)
         
         if (-not $allAccounts -or $allAccounts.Count -eq 0) {
             Write-ADReportLog -Message "No accounts with SPNs found - this is highly unusual and indicates a potential AD issue" -Type Warning -Terminal
@@ -10161,49 +10060,37 @@ Function Get-ServiceAccountsSPN {
         # Process each account type separately
         $Results = @(foreach ($account in $allAccounts) {
             
-            # Get additional properties based on object type
-            $additionalInfo = switch ($account.ObjectClass) {
-                "user" {
-                    $userObj = Get-ADUser -Identity $account.DistinguishedName -Properties LastLogonDate, PasswordLastSet, Enabled, Department -ErrorAction SilentlyContinue
-                    @{
-                        LastLogon = $userObj.LastLogonDate
-                        PasswordLastSet = $userObj.PasswordLastSet
-                        Enabled = $userObj.Enabled
-                        Department = $userObj.Department
-                    }
-                }
-                "computer" {
-                    $compObj = Get-ADComputer -Identity $account.DistinguishedName -Properties LastLogonDate, OperatingSystem -ErrorAction SilentlyContinue
-                    @{
-                        LastLogon = $compObj.LastLogonDate
-                        OperatingSystem = $compObj.OperatingSystem
-                        Enabled = $compObj.Enabled
-                    }
-                }
-                default { @{} }
+            # Attribute stammen aus der einen Abfrage oben (keine Einzelabfrage je Konto)
+            $additionalInfo = @{
+                LastLogon = if ($account.lastLogonTimestamp) { [DateTime]::FromFileTime([int64]$account.lastLogonTimestamp) } else { $null }
+                PasswordLastSet = if ($account.pwdLastSet) { [DateTime]::FromFileTime([int64]$account.pwdLastSet) } else { $null }
+                Enabled = if ($null -ne $account.userAccountControl) { -not ([int64]$account.userAccountControl -band 0x2) } else { $null }
             }
+            $isUser = $account.ObjectClass -eq "user"
 
             # Risk assessment
             $riskFactors = [System.Collections.Generic.List[string]]@()
             $riskScore = 0
 
             # Check SPN count
-            if ($account.ServicePrincipalName.Count -gt 10) {
+            if ($isUser -and $account.ServicePrincipalName.Count -gt 10) {
                 $riskScore += 3
                 $riskFactors.Add("Unusually high number of SPNs ($($account.ServicePrincipalName.Count))")
             }
 
             # Check for known risky SPN patterns
-            $riskySpnPatterns = @('*MSSQL*', '*TERMSRV*', '*HTTP*', '*WSMAN*', '*ADMIN*')
-            foreach ($pattern in $riskySpnPatterns) {
-                if ($account.ServicePrincipalName -like $pattern) {
-                    $riskScore += 1
-                    $riskFactors.Add("Contains sensitive service type: $pattern")
+            # Computer besitzen WSMAN/TERMSRV/HTTP-SPNs von Haus aus - auffällig sind sie nur an Benutzerkonten
+            if ($isUser) {
+                foreach ($service in @('MSSQL', 'TERMSRV', 'HTTP', 'WSMAN')) {
+                    if (@($account.ServicePrincipalName | Where-Object { $_ -like "$service*" }).Count -gt 0) {
+                        $riskScore += 1
+                        $riskFactors.Add("Contains sensitive service type: $service")
+                    }
                 }
             }
 
             # Additional user-specific checks
-            if ($account.ObjectClass -eq "user") {
+            if ($isUser) {
                 if ($additionalInfo.LastLogon -and (New-TimeSpan -Start $additionalInfo.LastLogon -End (Get-Date)).Days -gt 90) {
                     $riskScore += 2
                     $riskFactors.Add("No logon in 90+ days")
@@ -10233,7 +10120,7 @@ Function Get-ServiceAccountsSPN {
                 RiskLevel = $riskLevel
                 RiskFactors = if ($riskFactors) { $riskFactors -join ", " } else { "None" }
                 Created = $account.whenCreated
-                Location = ($account.DistinguishedName -split ',')[1..99] -join ','
+                Location = $account.DistinguishedName -replace '^(?:\\.|[^,\\])+,', ''
                 SPNs = $account.ServicePrincipalName -join "; "
             }
         })
@@ -10261,172 +10148,68 @@ Function Get-HighPrivServiceAccounts {
     
     try {
         Write-ADReportLog -Message "Analyzing high privileged accounts and service accounts..." -Type Info -Terminal
+        $properties = 'Description', 'LastLogonDate', 'PasswordLastSet', 'Enabled', 'whenCreated', 'Department', 'ServicePrincipalName', 'PasswordNeverExpires', 'BadLogonCount'
         
-        # Define privileged groups and accounts to check
-        $PrivGroups = @(
-            # Critical Built-in Groups
-            "Domain Admins", "Domänen-Admins",
-            "Enterprise Admins", "Organisations-Admins",
-            "Schema Admins", "Schema-Admins",
-            "Administrators", "Administratoren",
-            # High-Risk Built-in Groups  
-            "Account Operators", "Konten-Operatoren",
-            "Backup Operators", "Sicherungs-Operatoren",
-            "Server Operators", "Server-Operatoren",
-            "Print Operators", "Druck-Operatoren",
-            "Domain Controllers", "Domänencontroller"
-        )
-
-        # Get all privileged accounts
-        $Results = [System.Collections.Generic.List[PSObject]]@()
+        # Privilegierte Mitglieder werden über SIDs und verschachtelte Gruppen ermittelt (sprachunabhängig)
+        $candidates = [System.Collections.Generic.List[object]]::new()
+        $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($entry in (Get-EasyADPrivilegedMembers).Values) {
+            if ($entry.Object.ObjectClass -ne 'user') { continue }
+            try {
+                $account = Get-ADUser -Identity ([string]$entry.Object.objectSid) -Properties $properties -ErrorAction Stop
+                if ($seen.Add([string]$account.SID)) { $candidates.Add(@{ Account = $account; Groups = @($entry.Groups | Select-Object -Unique) }) }
+            } catch {
+                Write-ADReportLog -Message "Account '$($entry.Object.Name)' could not be read: $($_.Exception.Message)" -Type Warning
+            }
+        }
+        # RID 500 = Administrator, 502 = krbtgt
+        $domainSid = [string](Get-ADDomain -ErrorAction Stop).DomainSID
+        foreach ($rid in 500, 502) {
+            if (-not $seen.Add("$domainSid-$rid")) { continue }
+            try {
+                $candidates.Add(@{ Account = (Get-ADUser -Identity "$domainSid-$rid" -Properties $properties -ErrorAction Stop); Groups = @() })
+            } catch {
+                Write-ADReportLog -Message "Built-in account (RID $rid) could not be read: $($_.Exception.Message)" -Type Warning
+            }
+        }
         
-        # First check built-in admin accounts
-        $builtInAccounts = Get-ADUser -Filter {
-            (SamAccountName -eq "Administrator") -or 
-            (SamAccountName -eq "krbtgt") -or
-            (Name -like "*admin*")
-        } -Properties Description, LastLogonDate, PasswordLastSet, Enabled, 
-            whenCreated, Department, ServicePrincipalName, MemberOf, 
-            PasswordNeverExpires, BadLogonCount -ErrorAction Stop
-
-        foreach($account in $builtInAccounts) {
-            $riskFactors = [System.Collections.Generic.List[string]]@()
+        $Results = @(foreach ($candidate in $candidates) {
+            $account = $candidate.Account
+            $isBuiltIn = [string]$account.SID -match '-(500|502)$'
+            $isServiceAccount = -not $isBuiltIn -and @(Get-ADServiceAccountMatch -Account $account).Count -gt 0
+            $riskFactors = [System.Collections.Generic.List[string]]::new()
             $riskScore = 0
-
-            # Check risk factors
-            if($account.Enabled -eq $false) { 
-                $riskFactors.Add("Account disabled")
-            }
-            if($account.PasswordNeverExpires) {
-                $riskScore += 2
-                $riskFactors.Add("Password never expires") 
-            }
-            if($account.BadLogonCount -gt 5) {
-                $riskScore += 2
-                $riskFactors.Add("High number of bad logon attempts")
-            }
-            if($account.LastLogonDate -and (New-TimeSpan -Start $account.LastLogonDate -End (Get-Date)).Days -gt 90) {
-                $riskScore += 2
-                $riskFactors.Add("No logon in 90+ days")
-            }
-            if($account.PasswordLastSet -and (New-TimeSpan -Start $account.PasswordLastSet -End (Get-Date)).Days -gt 180) {
-                $riskScore += 3
-                $riskFactors.Add("Password not changed in 180+ days")
-            }
-
-            $Results.Add([PSCustomObject]@{
+            
+            if ($isServiceAccount) { $riskScore += 2; $riskFactors.Add("Service Account with high privileges") }
+            if (-not $account.Enabled) { $riskFactors.Add("Account disabled") }
+            if ($account.PasswordNeverExpires) { $riskScore += 2; $riskFactors.Add("Password never expires") }
+            if ($account.BadLogonCount -gt 5) { $riskScore += 2; $riskFactors.Add("High number of bad logon attempts") }
+            if ($account.LastLogonDate -and $account.LastLogonDate -lt (Get-Date).AddDays(-90)) { $riskScore += 2; $riskFactors.Add("No logon in 90+ days") }
+            if ($account.PasswordLastSet -and $account.PasswordLastSet -lt (Get-Date).AddDays(-180)) { $riskScore += 3; $riskFactors.Add("Password not changed in 180+ days") }
+            # Deaktivierte Konten sind nicht nutzbar; krbtgt ist immer deaktiviert, sein Kennwortalter zählt trotzdem
+            if (-not $account.Enabled -and [string]$account.SID -notmatch '-502$') { $riskScore = [Math]::Min($riskScore, 1) }
+            
+            [PSCustomObject]@{
                 Name = $account.Name
-                SamAccountName = $account.SamAccountName 
-                AccountType = "Built-in Admin Account"
+                SamAccountName = $account.SamAccountName
+                AccountType = if ($isBuiltIn) { "Built-in Account" } elseif ($isServiceAccount) { "Service Account" } else { "User Account" }
+                Description = if ($account.Description) { $account.Description } else { "No description" }
                 Department = $account.Department
                 Enabled = $account.Enabled
-                LastLogonDate = if($account.LastLogonDate) { $account.LastLogonDate } else { "Never" }
-                PasswordLastSet = if($account.PasswordLastSet) { $account.PasswordLastSet } else { "Never" }
+                LastLogonDate = if ($account.LastLogonDate) { $account.LastLogonDate } else { "Never" }
+                PasswordLastSet = if ($account.PasswordLastSet) { $account.PasswordLastSet } else { "Never" }
                 PasswordNeverExpires = $account.PasswordNeverExpires
-                HasSPN = $account.ServicePrincipalName.Count -gt 0
-                RiskLevel = switch($riskScore) {
-                    {$_ -ge 5} { "Critical"; break }
-                    {$_ -ge 3} { "High"; break }
-                    {$_ -ge 1} { "Medium"; break }
-                    default { "Low" }
-                }
-                RiskFactors = if($riskFactors) { $riskFactors -join " | " } else { "None" }
+                HasSPN = @($account.ServicePrincipalName | Where-Object { $_ }).Count -gt 0
+                RiskLevel = if ($riskScore -ge 5) { "Critical" } elseif ($riskScore -ge 3) { "High" } elseif ($riskScore -ge 1) { "Medium" } else { "Low" }
+                RiskFactors = if ($riskFactors.Count -gt 0) { $riskFactors -join " | " } else { "None" }
                 WhenCreated = $account.whenCreated
-                MemberOfGroups = ($account.MemberOf | ForEach-Object { ($_ -split ',')[0] -replace 'CN=' }) -join ' | '
-            })
-        }
-
-        # Then check group memberships
-        foreach($group in $PrivGroups) {
-            try {
-                $groupMembers = Get-ADGroupMember -Identity $group -Recursive -ErrorAction Stop |
-                    Where-Object { $_.objectClass -eq "user" } |
-                    Get-ADUser -Properties Description, LastLogonDate, PasswordLastSet, Enabled,
-                        whenCreated, Department, ServicePrincipalName, MemberOf,
-                        PasswordNeverExpires, BadLogonCount
-
-                foreach($account in $groupMembers) {
-                    # Skip if already processed
-                    if($Results.SamAccountName -contains $account.SamAccountName) {
-                        continue
-                    }
-
-                    $riskFactors = [System.Collections.Generic.List[string]]@()
-                    $riskScore = 0
-
-                    # Service account indicators
-                    $isServiceAccount = $account.SamAccountName -match "(svc|service|dienst)" -or
-                                      $account.Description -match "(service|dienst)" -or
-                                      $account.ServicePrincipalName.Count -gt 0
-
-                    if($isServiceAccount) { 
-                        $riskScore += 2
-                        $riskFactors.Add("Service Account with high privileges")
-                    }
-
-                    # Additional risk checks
-                    if($account.Enabled -eq $false) {
-                        $riskFactors.Add("Account disabled")
-                    }
-                    if($account.PasswordNeverExpires) {
-                        $riskScore += 2
-                        $riskFactors.Add("Password never expires")
-                    }
-                    if($account.BadLogonCount -gt 5) {
-                        $riskScore += 2
-                        $riskFactors.Add("High number of bad logon attempts")
-                    }
-                    if($account.LastLogonDate -and (New-TimeSpan -Start $account.LastLogonDate -End (Get-Date)).Days -gt 90) {
-                        $riskScore += 2
-                        $riskFactors.Add("No logon in 90+ days")
-                    }
-                    if($account.PasswordLastSet -and (New-TimeSpan -Start $account.PasswordLastSet -End (Get-Date)).Days -gt 180) {
-                        $riskScore += 3
-                        $riskFactors.Add("Password not changed in 180+ days")
-                    }
-
-                    $Results.Add([PSCustomObject]@{
-                        Name = $account.Name
-                        SamAccountName = $account.SamAccountName
-                        AccountType = if($isServiceAccount) { "Service Account" } else { "User Account" }
-                        Description = if($account.Description) { $account.Description } else { "No description" }
-                        Department = $account.Department
-                        Enabled = $account.Enabled
-                        LastLogonDate = if($account.LastLogonDate) { $account.LastLogonDate } else { "Never" }
-                        PasswordLastSet = if($account.PasswordLastSet) { $account.PasswordLastSet } else { "Never" }
-                        PasswordNeverExpires = $account.PasswordNeverExpires
-                        HasSPN = $account.ServicePrincipalName.Count -gt 0
-                        RiskLevel = switch($riskScore) {
-                            {$_ -ge 5} { "Critical"; break }
-                            {$_ -ge 3} { "High"; break }
-                            {$_ -ge 1} { "Medium"; break }
-                            default { "Low" }
-                        }
-                        RiskFactors = if($riskFactors) { $riskFactors -join " | " } else { "None" }
-                        WhenCreated = $account.whenCreated
-                        MemberOfGroups = ($account.MemberOf | ForEach-Object { ($_ -split ',')[0] -replace 'CN=' }) -join ' | '
-                    })
-                }
+                PrivilegedGroups = $candidate.Groups -join ' | '
             }
-            catch {
-                Write-ADReportLog -Message "Error processing group $group : $($_.Exception.Message)" -Type Warning
-                continue
-            }
-        }
-
+        })
+        
         Write-ADReportLog -Message "High privileged accounts analysis completed. Found $($Results.Count) accounts." -Type Info -Terminal
-        return $Results | Sort-Object { 
-            switch($_.RiskLevel) {
-                'Critical' { 4 }
-                'High' { 3 }
-                'Medium' { 2 }
-                'Low' { 1 }
-                default { 0 }
-            }
-        } -Descending
-
-    }
-    catch {
+        return $Results | Sort-Object { Get-RiskRank -Level $_.RiskLevel }, Name
+    } catch {
         Write-ADReportLog -Message "Error analyzing high privileged accounts: $($_.Exception.Message)" -Type Error
         return @()
     }
@@ -10439,60 +10222,9 @@ Function Get-ServiceAccountPasswordAge {
     try {
         Write-ADReportLog -Message "Starting comprehensive service account password age analysis..." -Type Info -Terminal
         
-        # Separate filters for better error handling and multilingual support
-        $serviceFilters = @(
-            "SamAccountName -like '*svc*'",
-            "SamAccountName -like '*service*'", 
-            "SamAccountName -like '*srv*'",
-            "SamAccountName -like '*admin*'",
-            "SamAccountName -like '*dienst*'", # German
-            "SamAccountName -like '*system*'",
-            "SamAccountName -like '*backup*'",
-            "Description -like '*service*'",
-            "Description -like '*dienst*'" # German
-        )
+        $ServiceAccounts = @(Get-ADUser -Filter * -Properties Description, LastLogonDate, PasswordLastSet, Enabled, whenCreated, Department, ServicePrincipalName, PasswordNeverExpires, userAccountControl, memberOf -ErrorAction Stop |
+            Where-Object { @(Get-ADServiceAccountMatch -Account $_).Count -gt 0 })
         
-        $filterString = $serviceFilters -join " -or "
-        
-        # Get service accounts with extended properties
-        $ServiceAccounts = Get-ADUser -Filter $filterString -Properties @(
-            'Description',
-            'LastLogonDate',
-            'PasswordLastSet',
-            'Enabled',
-            'whenCreated',
-            'Department',
-            'ServicePrincipalName',
-            'PasswordNeverExpires',
-            'userAccountControl',
-            'memberOf'
-        ) -ErrorAction Stop
-
-        if (-not $ServiceAccounts) {
-            Write-ADReportLog -Message "No service accounts found with standard filters. Expanding search..." -Type Warning -Terminal
-            
-            # Fallback search for accounts with service indicators
-            $ServiceAccounts = Get-ADUser -Filter {
-                (Description -like '*automated*') -or
-                (Description -like '*automation*') -or
-                (Description -like '*batch*') -or
-                (Description -like '*task*') -or
-                (ServicePrincipalName -like '*') -or
-                (PasswordNeverExpires -eq $true)
-            } -Properties @(
-                'Description',
-                'LastLogonDate',
-                'PasswordLastSet',
-                'Enabled',
-                'whenCreated',
-                'Department',
-                'ServicePrincipalName',
-                'PasswordNeverExpires',
-                'userAccountControl',
-                'memberOf'
-            ) -ErrorAction Stop
-        }
-
         $privilegedGroupDNs = @((Get-ADPrivilegedGroupMap).Values)
         $Results = @(foreach ($account in $ServiceAccounts) {
             # Calculate password age
@@ -10590,68 +10322,28 @@ Function Get-UnusedServiceAccounts {
     try {
         Write-ADReportLog -Message "Starting comprehensive analysis of unused service accounts..." -Type Info -Terminal
 
-        # Get domain for language detection
-
-        # Build comprehensive filter for service accounts in German and English
-        $filterString = @"
-            (Enabled -eq `$true) -and (
-                (SamAccountName -like '*svc*') -or
-                (SamAccountName -like '*service*') -or
-                (SamAccountName -like '*srv*') -or
-                (SamAccountName -like '*dienst*') -or
-                (SamAccountName -like '*konto*') -or
-                (SamAccountName -like '*automated*') -or
-                (SamAccountName -like '*automation*') -or
-                (SamAccountName -like '*auto*') -or
-                (SamAccountName -like '*batch*') -or
-                (SamAccountName -like '*task*') -or
-                (SamAccountName -like '*job*') -or
-                (SamAccountName -like '*admin*') -or
-                (SamAccountName -like '*adm*') -or
-                (SamAccountName -like '*system*') -or
-                (SamAccountName -like '*backup*') -or
-                (SamAccountName -like '*report*') -or
-                (Description -like '*service account*') -or
-                (Description -like '*dienstkonto*') -or
-                (Description -like '*system account*') -or
-                (Description -like '*automated*') -or
-                (Description -like '*automation*') -or
-                (Description -like '*admin*') -or
-                (ServicePrincipalName -like '*')
-            )
-"@
-
-        # Get all potential service accounts with extended properties
-        $ServiceAccounts = @(Get-ADUser -Filter $filterString -Properties @(
-            'Description',
-            'LastLogonDate',
-            'PasswordLastSet',
-            'Enabled',
-            'whenCreated',
-            'Department',
-            'ServicePrincipalName',
-            'LastLogonTimestamp',
-            'PasswordNeverExpires',
-            'userAccountControl'
-        ) -ErrorAction Stop)
-
+        # LastLogonDate wird mit bis zu 14 Tagen Verzögerung repliziert; neu angelegte Konten gelten nicht als ungenutzt
+        $UnusedSince = (Get-Date).AddDays(-90)
+        $ServiceAccounts = @(Get-ADUser -Filter 'Enabled -eq $true' -Properties Description, LastLogonDate, PasswordLastSet, Enabled, whenCreated, Department, ServicePrincipalName, PasswordNeverExpires -ErrorAction Stop |
+            Where-Object {
+                $lastUse = if ($_.LastLogonDate) { $_.LastLogonDate } else { $_.whenCreated }
+                $lastUse -lt $UnusedSince -and @(Get-ADServiceAccountMatch -Account $_).Count -gt 0
+            })
+        
         Write-ADReportLog -Message "Found $($ServiceAccounts.Count) potential service accounts for analysis" -Type Info -Terminal
 
         $Results = @(foreach ($account in $ServiceAccounts) {
-            # Calculate days since last logon using both LastLogonDate and LastLogonTimestamp
-            $lastLogon = if ($account.LastLogonDate) { $account.LastLogonDate } `
-                        elseif ($account.LastLogonTimestamp) { [DateTime]::FromFileTime($account.LastLogonTimestamp) } `
-                        else { $null }
+            $lastLogon = $account.LastLogonDate
 
             $daysSinceLastLogon = if ($lastLogon) { 
-                [Math]::Abs((New-TimeSpan -Start $lastLogon -End (Get-Date)).Days)
+                (New-TimeSpan -Start $lastLogon -End (Get-Date)).Days
             } else { 
                 9999  # High number for accounts that never logged on
             }
 
             # Calculate password age
             $daysSincePasswordSet = if ($account.PasswordLastSet) {
-                [Math]::Abs((New-TimeSpan -Start $account.PasswordLastSet -End (Get-Date)).Days)
+                (New-TimeSpan -Start $account.PasswordLastSet -End (Get-Date)).Days
             } else {
                 9999
             }
@@ -10660,7 +10352,7 @@ Function Get-UnusedServiceAccounts {
             $riskFactors = [System.Collections.ArrayList]@()
             
             if ($daysSinceLastLogon -gt 365) {
-                $riskFactors.Add("No logon for over 1 year") | Out-Null
+                $riskFactors.Add($(if ($lastLogon) { "No logon for over 1 year" } else { "Never logged on" })) | Out-Null
             } elseif ($daysSinceLastLogon -gt 180) {
                 $riskFactors.Add("No logon for over 6 months") | Out-Null
             } elseif ($daysSinceLastLogon -gt 90) {
@@ -10737,7 +10429,12 @@ function Get-UnlinkedGPOs {
         
         $Results = @(foreach ($gpo in $AllGPOs) {
             # XML-Report generieren um Links zu prüfen
-            $report = Get-GPOReport -Guid $gpo.Id -ReportType XML
+            try {
+                $report = Get-GPOReport -Guid $gpo.Id -ReportType Xml -ErrorAction Stop
+            } catch {
+                Write-ADReportLog -Message "GPO '$($gpo.DisplayName)' could not be read: $($_.Exception.Message)" -Type Warning
+                continue
+            }
             if ($report -notmatch "<LinksTo>") {
                 [PSCustomObject]@{
                     Name = $gpo.DisplayName
@@ -10770,7 +10467,12 @@ function Get-EmptyGPOs {
         $AllGPOs = Get-GPO -All -ErrorAction Stop
         
         $Results = @(foreach ($gpo in $AllGPOs) {
-            $report = [xml](Get-GPOReport -Guid $gpo.Id -ReportType Xml)
+            try {
+                $report = [xml](Get-GPOReport -Guid $gpo.Id -ReportType Xml -ErrorAction Stop)
+            } catch {
+                Write-ADReportLog -Message "GPO '$($gpo.DisplayName)' could not be read: $($_.Exception.Message)" -Type Warning
+                continue
+            }
             
             # Prüfen ob Computer- und User-Einstellungen leer sind
             if (-not $report.GPO.Computer.ExtensionData -and -not $report.GPO.User.ExtensionData) {
@@ -10805,26 +10507,41 @@ function Get-GPOPermissions {
         $AllGPOs = Get-GPO -All -ErrorAction Stop
         
         $Results = @(foreach ($gpo in $AllGPOs) {
-            $permissions = Get-GPPermission -Guid $gpo.Id -All
-            
-            foreach ($perm in $permissions) {
+            try {
+                $permissions = @(Get-GPPermission -Guid $gpo.Id -All -ErrorAction Stop)
+            } catch {
+                Write-ADReportLog -Message "Permissions of GPO '$($gpo.DisplayName)' could not be read: $($_.Exception.Message)" -Type Warning
+                continue
+            }
+            # MS16-072: Computer müssen die GPO lesen können, sonst werden Benutzereinstellungen nicht angewendet
+            if (@($permissions | Where-Object { [string]$_.Trustee.Sid -match '^S-1-5-11$|^S-1-5-21-.+-515$|^S-1-1-0$' }).Count -eq 0) {
                 [PSCustomObject]@{
                     GPOName = $gpo.DisplayName
                     GPOID = $gpo.Id
-                    Trustee = $perm.Trustee.Name
+                    Trustee = "Authenticated Users / Domain Computers"
+                    TrusteeType = "WellKnownGroup"
+                    Permission = "None"
+                    Inherited = $false
+                    RiskLevel = "Medium"
+                    Recommendation = "Grant read permission to Authenticated Users or Domain Computers (MS16-072), otherwise user settings are not applied"
+                }
+            }
+            
+            foreach ($perm in $permissions) {
+                # Domänen-/Organisations-Admins und SYSTEM haben diese Rechte von Haus aus
+                $sid = [string]$perm.Trustee.Sid
+                $isDefault = $sid -and (Test-ADSafeIdentity -Identity $sid)
+                $canEdit = [string]$perm.Permission -in @("GpoEdit", "GpoEditDeleteModifySecurity")
+                $isBroad = $sid -and (Test-ADLowPrivilegedSid -Sid $sid)
+                [PSCustomObject]@{
+                    GPOName = $gpo.DisplayName
+                    GPOID = $gpo.Id
+                    Trustee = if ($perm.Trustee.Name) { $perm.Trustee.Name } else { "$sid (not resolvable)" }
                     TrusteeType = $perm.Trustee.SidType
                     Permission = $perm.Permission
                     Inherited = $perm.Inherited
-                    RiskLevel = switch ($perm.Permission) {
-                        "GpoEditDeleteModifySecurity" { "High" }
-                        "GpoEdit" { "Medium" }
-                        default { "Low" }
-                    }
-                    Recommendation = switch ($perm.Permission) {
-                        "GpoEditDeleteModifySecurity" { "Review full control permissions" }
-                        "GpoEdit" { "Verify edit permissions are required" }
-                        default { "Standard permission level" }
-                    }
+                    RiskLevel = if (-not $canEdit -or $isDefault) { "Low" } elseif ($isBroad) { "Critical" } elseif ([string]$perm.Permission -eq "GpoEditDeleteModifySecurity") { "High" } else { "Medium" }
+                    Recommendation = if (-not $canEdit) { "Standard permission level" } elseif ($isDefault) { "Default administrative permission" } elseif ($isBroad) { "Remove edit permission immediately - every user can change this GPO" } elseif ([string]$perm.Permission -eq "GpoEditDeleteModifySecurity") { "Review full control permissions" } else { "Verify edit permissions are required" }
                 }
             }
         })
@@ -10836,6 +10553,29 @@ function Get-GPOPermissions {
         Write-ADReportLog -Message "Error analyzing GPO permissions: $($_.Exception.Message)" -Type Error
         return @()
     }
+}
+
+# Bewertet eine Kennwortrichtlinie (Default Domain Policy oder PSO); der ungünstigste Wert bestimmt das Risiko
+Function Get-ADPasswordPolicyAssessment {
+    [CmdletBinding()]
+    param(
+        [int]$MinLength,
+        [bool]$Complexity,
+        [bool]$Reversible,
+        [int]$LockoutThreshold,
+        [int]$HistoryCount
+    )
+
+    $findings = [System.Collections.Generic.List[string]]::new()
+    $risk = "Low"
+    if ($MinLength -lt 8) { $risk = "High"; $findings.Add("Increase minimum password length to at least 12 characters") }
+    elseif ($MinLength -lt 12) { $risk = "Medium"; $findings.Add("Consider increasing minimum password length") }
+    if ($Reversible) { $risk = "High"; $findings.Add("Disable reversible encryption") }
+    if (-not $Complexity) { if ($risk -eq "Low") { $risk = "Medium" }; $findings.Add("Enable password complexity or a password filter") }
+    if ($LockoutThreshold -eq 0) { if ($risk -eq "Low") { $risk = "Medium" }; $findings.Add("Configure an account lockout threshold (0 = accounts are never locked)") }
+    if ($HistoryCount -lt 10) { if ($risk -eq "Low") { $risk = "Medium" }; $findings.Add("Increase password history (currently $HistoryCount)") }
+    if ($findings.Count -eq 0) { $findings.Add("Policy meets basic security requirements") }
+    return [PSCustomObject]@{ RiskLevel = $risk; Recommendation = $findings -join "; " }
 }
 
 function Get-PasswordPolicySummary {
@@ -10872,21 +10612,7 @@ function Get-PasswordPolicySummary {
             $resetCounterAfter = if ($defaultPolicy.LockoutObservationWindow -and $defaultPolicy.LockoutObservationWindow.TotalMinutes -gt 0) { [int]$defaultPolicy.LockoutObservationWindow.TotalMinutes } else { 0 }
             
             # Explizite RiskLevel-Bestimmung
-            $riskLevel = "Low"
-            if ($minPwdLength -lt 8) {
-                $riskLevel = "High"
-            } elseif ($minPwdLength -lt 12) {
-                $riskLevel = "Medium"
-            }
-            
-            # Explizite Recommendation-Bestimmung
-            $recommendation = "Policy meets basic security requirements"
-            if ($minPwdLength -lt 8) {
-                $recommendation = "Increase minimum password length to at least 12 characters"
-            } elseif ($minPwdLength -lt 12) {
-                $recommendation = "Consider increasing minimum password length"
-            }
-            
+            $assessment = Get-ADPasswordPolicyAssessment -MinLength $minPwdLength -Complexity $complexityEnabled -Reversible $reversibleEncryption -LockoutThreshold $lockoutThreshold -HistoryCount $pwdHistoryCount
             $Results.Add([PSCustomObject]@{
                 PolicyName = "Default Domain Policy"
                 PolicyType = "Domain Default"
@@ -10898,10 +10624,10 @@ function Get-PasswordPolicySummary {
                 ComplexityEnabled = $complexityEnabled.ToString()
                 ReversibleEncryption = $reversibleEncryption.ToString()
                 LockoutThreshold = if ($lockoutThreshold -eq 0) { "Not Set" } else { $lockoutThreshold.ToString() }
-                LockoutDuration = if ($lockoutDuration -gt 0) { $lockoutDuration.ToString() } else { "Not Set" }
+                LockoutDuration = if ($lockoutDuration -gt 0) { $lockoutDuration.ToString() } elseif ($lockoutThreshold -gt 0) { "Until unlocked by admin" } else { "Not Set" }
                 ResetCounterAfter = if ($resetCounterAfter -gt 0) { $resetCounterAfter.ToString() } else { "Not Set" }
-                RiskLevel = $riskLevel
-                Recommendation = $recommendation
+                RiskLevel = $assessment.RiskLevel
+                Recommendation = $assessment.Recommendation
             })
         } else {
             Write-ADReportLog -Message "No default domain policy found! Creating manual entry..." -Type Warning -Terminal
@@ -10974,21 +10700,7 @@ function Get-PasswordPolicySummary {
                         $fgppResetCounterAfter = if ($fgpp.LockoutObservationWindow -and $fgpp.LockoutObservationWindow.TotalMinutes -gt 0) { [int]$fgpp.LockoutObservationWindow.TotalMinutes } else { 0 }
                         
                         # Explizite RiskLevel-Bestimmung für FGPP
-                        $fgppRiskLevel = "Low"
-                        if ($fgppMinPwdLength -lt 8) {
-                            $fgppRiskLevel = "High"
-                        } elseif ($fgppMinPwdLength -lt 12) {
-                            $fgppRiskLevel = "Medium"
-                        }
-                        
-                        # Explizite Recommendation-Bestimmung für FGPP
-                        $fgppRecommendation = "Policy meets basic security requirements"
-                        if ($fgppMinPwdLength -lt 8) {
-                            $fgppRecommendation = "Increase minimum password length to at least 12 characters"
-                        } elseif ($fgppMinPwdLength -lt 12) {
-                            $fgppRecommendation = "Consider increasing minimum password length"
-                        }
-                        
+                        $assessment = Get-ADPasswordPolicyAssessment -MinLength $fgppMinPwdLength -Complexity $fgppComplexityEnabled -Reversible $fgppReversibleEncryption -LockoutThreshold $fgppLockoutThreshold -HistoryCount $fgppPwdHistoryCount
                         $Results.Add(([PSCustomObject]@{
                             PolicyName = $fgpp.Name
                             PolicyType = "Fine-Grained"
@@ -11000,10 +10712,10 @@ function Get-PasswordPolicySummary {
                             ComplexityEnabled = $fgppComplexityEnabled.ToString()
                             ReversibleEncryption = $fgppReversibleEncryption.ToString()
                             LockoutThreshold = if ($fgppLockoutThreshold -eq 0) { "Not Set" } else { $fgppLockoutThreshold.ToString() }
-                            LockoutDuration = if ($fgppLockoutDuration -gt 0) { $fgppLockoutDuration.ToString() } else { "Not Set" }
+                            LockoutDuration = if ($fgppLockoutDuration -gt 0) { $fgppLockoutDuration.ToString() } elseif ($fgppLockoutThreshold -gt 0) { "Until unlocked by admin" } else { "Not Set" }
                             ResetCounterAfter = if ($fgppResetCounterAfter -gt 0) { $fgppResetCounterAfter.ToString() } else { "Not Set" }
-                            RiskLevel = $fgppRiskLevel
-                            Recommendation = $fgppRecommendation
+                            RiskLevel = $assessment.RiskLevel
+                            Recommendation = $assessment.Recommendation
                         }))
                     } catch {
                         Write-ADReportLog -Message "Error processing FGPP '$($fgpp.Name)': $($_.Exception.Message)" -Type Warning -Terminal
@@ -11234,14 +10946,15 @@ function Get-PrivilegeEscalationPaths {
                                 ComplianceNote = [string]"Non-standard permissions on privileged group require review and approval"
                             })
                         } else {
-                            # Unknown identity - still report it
+                            # Nicht auflösbar: verwaiste SID (gelöschtes Konto) oder Konto einer anderen Domäne
+                            $isOrphaned = $permission.IdentityReference.Value -match '^S-1-5-21-'
                             $Results.Add([PSCustomObject]@{
                                 TreeStructure = [string]"🚨 PRIVILEGE ESCALATION PATHS > $($group.Name) > Unknown Identity"
-                                PathType = [string]"Unknown Permission"
+                                PathType = if ($isOrphaned) { [string]"Orphaned Permission" } else { [string]"Unknown Permission" }
                                 ObjectName = [string]$identityName
-                                ObjectType = [string]"Unknown Object"
+                                ObjectType = if ($isOrphaned) { [string]"Orphaned SID" } else { [string]"Unknown Object" }
                                 Status = [string]"Unknown"
-                                RiskLevel = [string]"Medium"
+                                RiskLevel = if ($isOrphaned) { [string]"High" } else { [string]"Medium" }
                                 SecurityImpact = [string]"Unknown identity has permissions on privileged group $($group.Name)"
                                 LastActivity = [string]"Unknown"
                                 AccountAge = [string]"Unknown"
@@ -11273,40 +10986,6 @@ function Get-PrivilegeEscalationPaths {
                     ComplianceNote = [string]"Failed security analysis requires investigation"
                 })
             }
-        }
-        
-        # Check for orphaned SIDs with dangerous permissions
-        Write-ADReportLog -Message "Checking for orphaned SIDs with dangerous permissions..." -Type Info
-        try {
-            foreach ($group in $PrivilegedGroups) {
-                $acl = Get-Acl -Path "AD:\$($group.DistinguishedName)" -ErrorAction SilentlyContinue
-                if ($acl) {
-                    $orphanedSids = $acl.Access | Where-Object {
-                        $_.IdentityReference.Value -match "S-1-5-21-\d+-\d+-\d+-\d+" -and
-                        ($_.ActiveDirectoryRights -match "WriteProperty|GenericWrite|WriteDacl|WriteOwner|GenericAll") -and
-                        ($_.AccessControlType -eq "Allow")
-                    }
-                    
-                    foreach ($orphan in $orphanedSids) {
-                        $Results.Add([PSCustomObject]@{
-                            TreeStructure = [string]"💀 PRIVILEGE ESCALATION PATHS > $($group.Name) > Orphaned SID"
-                            PathType = [string]"Orphaned Permission"
-                            ObjectName = [string]$orphan.IdentityReference.Value
-                            ObjectType = [string]"Orphaned SID"
-                            Status = [string]"Orphaned"
-                            RiskLevel = [string]"High"
-                            SecurityImpact = [string]"Orphaned SID with dangerous permissions on privileged group"
-                            LastActivity = [string]"Unknown"
-                            AccountAge = [string]"Unknown"
-                            PathDetails = [string]"Permission: $($orphan.ActiveDirectoryRights) | Target: $($group.Name) | SID no longer resolvable"
-                            Recommendation = [string]"Remove orphaned SID permissions immediately"
-                            ComplianceNote = [string]"Orphaned SIDs create security vulnerabilities and should be cleaned up"
-                        })
-                    }
-                }
-            }
-        } catch {
-            Write-ADReportLog -Message "Error checking for orphaned SIDs: $($_.Exception.Message)" -Type Warning
         }
         
         # Add summary information
@@ -11503,30 +11182,37 @@ function Get-SIDHistoryAbuse {
     
     try {
         Write-ADReportLog -Message "Analyzing potential SID history abuse..." -Type Info -Terminal
+        $domainSid = [string](Get-ADDomain -ErrorAction Stop).DomainSID
+        # Auch Gruppen und Computer können sIDHistory tragen
+        $objects = @(Get-ADObject -LDAPFilter "(sIDHistory=*)" -Properties sIDHistory, sAMAccountName, department, description, lastLogonTimestamp, whenCreated -ErrorAction Stop)
         
-        $Results = [System.Collections.Generic.List[object]]::new()
-        
-        # Benutzer mit SID-History
-        $users = Get-ADUser -Filter * -Properties SIDHistory,Department,Description,LastLogonDate,whenCreated
-        foreach ($user in $users) {
-            if ($user.SIDHistory) {
-                $Results.Add([PSCustomObject]@{
-                    Name = $user.Name
-                    SamAccountName = $user.SamAccountName
-                    Department = $user.Department
-                    SIDHistoryCount = $user.SIDHistory.Count
-                    RiskLevel = "High"
-                    Description = $user.Description
-                    LastLogon = if ($user.LastLogonDate) { $user.LastLogonDate } else { "Never" }
-                    Created = $user.whenCreated
-                    Recommendation = "Review and clean up SID history"
-                })
+        $Results = @(foreach ($object in $objects) {
+            $sids = @($object.sIDHistory | ForEach-Object { [string]$_ })
+            # Privilegierte RIDs, Builtin-SIDs oder SIDs der eigenen Domäne entstehen bei keiner regulären Migration
+            $privileged = @($sids | Where-Object { $_ -match '^S-1-5-21-.+-(500|502|512|516|518|519|520|521)$' -or $_ -like 'S-1-5-32-*' })
+            $sameDomain = @($sids | Where-Object { $_ -like "$domainSid-*" })
+            $findings = @(
+                if ($privileged.Count -gt 0) { "Privileged SID in history: $($privileged -join ', ')" }
+                if ($sameDomain.Count -gt 0) { "SID of the own domain in history: $($sameDomain -join ', ')" }
+            )
+            [PSCustomObject]@{
+                Name = $object.Name
+                SamAccountName = $object.sAMAccountName
+                ObjectClass = $object.ObjectClass
+                Department = $object.department
+                SIDHistoryCount = $sids.Count
+                SIDHistory = $sids -join ", "
+                RiskLevel = if ($findings.Count -gt 0) { "Critical" } else { "Medium" }
+                Findings = if ($findings.Count -gt 0) { $findings -join " | " } else { "SID history from a migration" }
+                Description = $object.description
+                LastLogon = if ($object.lastLogonTimestamp) { [DateTime]::FromFileTime([int64]$object.lastLogonTimestamp) } else { "Never" }
+                Created = $object.whenCreated
+                Recommendation = if ($findings.Count -gt 0) { "Investigate immediately - typical sign of SID history injection" } else { "Remove SID history after the migration is completed" }
             }
-        }
+        })
         
-        Write-ADReportLog -Message "SID history abuse analysis completed. $($Results.Count) accounts found." -Type Info -Terminal
-        return $Results | Sort-Object SIDHistoryCount -Descending
-        
+        Write-ADReportLog -Message "SID history abuse analysis completed. $($Results.Count) objects found." -Type Info -Terminal
+        return $Results | Sort-Object { Get-RiskRank -Level $_.RiskLevel }, Name
     } catch {
         Write-ADReportLog -Message "Error analyzing SID history abuse: $($_.Exception.Message)" -Type Error
         return @()
@@ -11547,7 +11233,7 @@ function Get-InheritanceBreaks {
         
         # Find objects with inheritance protection enabled
         Write-ADReportLog -Message "Scanning AD objects for inheritance breaks..." -Type Info -Terminal
-        $Objects = Get-ADObject -Filter * -Properties nTSecurityDescriptor,distinguishedName,objectClass,whenCreated -ErrorAction SilentlyContinue
+        $Objects = Get-ADObject -Filter * -Properties nTSecurityDescriptor,adminCount,whenCreated -ErrorAction Stop
         
         foreach ($Object in $Objects) {
             $ProcessedCount++
@@ -11562,7 +11248,7 @@ function Get-InheritanceBreaks {
                 if ($ACL.AreAccessRulesProtected -eq $true) {
                     
                     # Build hierarchical path for tree structure
-                    $DNParts = $Object.DistinguishedName -split ','
+                    $DNParts = $Object.DistinguishedName -split '(?<!\\),'
                     $ContainerPath = ""
                     $TreeStructure = ""
                     
@@ -11627,9 +11313,16 @@ function Get-InheritanceBreaks {
                     }
                     
                     # Special high-risk cases
-                    if ($Object.DistinguishedName -match "CN=Users,DC=" -or 
-                        $Object.DistinguishedName -match "CN=Computers,DC=" -or
-                        $Object.DistinguishedName -match "OU=Domain Controllers,DC=") {
+                    if ($Object.adminCount -eq 1) {
+                        # SDProp schaltet die Vererbung geschützter Konten und Gruppen bewusst ab
+                        $RiskLevel = "Low"
+                        $SecurityImpact = "Expected: object is protected by AdminSDHolder (adminCount=1)"
+                        $Recommendation = "No action if the account is still privileged - otherwise clear adminCount and enable inheritance"
+                    } elseif ($Object.DistinguishedName -match '^(CN=AdminSDHolder,CN=System|CN=Deleted Objects|CN=System|CN=Policies,CN=System|CN=\{[0-9A-Fa-f-]+\},CN=Policies,CN=System),DC=') {
+                        $RiskLevel = "Low"
+                        $SecurityImpact = "Expected: inheritance is disabled on this system object by default"
+                        $Recommendation = "No action required"
+                    } elseif ($Object.DistinguishedName -match '^(CN=Users|CN=Computers|OU=Domain Controllers),DC=') {
                         $RiskLevel = "Critical"
                         $SecurityImpact = "Inheritance break in critical system container affects domain security"
                         $Recommendation = "URGENT: Review inheritance break in system container - may compromise domain security"
@@ -11771,6 +11464,7 @@ function Get-AdminSDHolderObjects {
                         Recommendation = [string]$Recommendation
                         ObjectAge = [string]$ObjectAge
                         LastModified = [string]$LastModified
+                        Description = [string]$object.Description
                         DistinguishedName = [string]$object.DistinguishedName
                         WhenCreated = [string]$(if ($object.whenCreated) { $object.whenCreated.ToString("MM/dd/yyyy HH:mm") } else { "Unknown" })
                     }
@@ -11920,31 +11614,8 @@ function Get-AdminSDHolderObjects {
             })
         }
         
-        # Sort results to maintain tree structure
-        $SortedResults = $Results | Sort-Object @{
-            Expression = {
-                switch ($_.RiskLevel) {
-                    "Critical" { 1 }
-                    "High" { 2 }
-                    "Medium" { 3 }
-                    "Low" { 4 }
-                    default { 5 }
-                }
-            }
-        }, TreeStructure, ObjectName
-        
-        # Status update for GUI
-        try {
-            if ($Global:TextBlockStatus) {
-                $criticalCount = @($Results | Where-Object { $_.RiskLevel -eq "Critical" }).Count
-                $highCount = @($Results | Where-Object { $_.RiskLevel -eq "High" }).Count
-                $mediumCount = @($Results | Where-Object { $_.RiskLevel -eq "Medium" }).Count
-                
-                $Global:TextBlockStatus.Text = "AdminSDHolder analysis completed. $($Results.Count) entries found. Critical: $criticalCount, High: $highCount, Medium: $mediumCount"
-            }
-        } catch {
-            Write-ADReportLog -Message "Could not update GUI status: $($_.Exception.Message)" -Type Warning
-        }
+        # Reihenfolge beibehalten: Kategorie, danach ihre Objekte (alphabetisch)
+        $SortedResults = $Results.ToArray()
         
         Write-ADReportLog -Message "AdminSDHolder analysis completed. $($Results.Count) entries found." -Type Info -Terminal
         return $SortedResults
@@ -11952,15 +11623,6 @@ function Get-AdminSDHolderObjects {
     } catch {
         $ErrorMessage = "Error analyzing AdminSDHolder objects: $($_.Exception.Message)"
         Write-ADReportLog -Message $ErrorMessage -Type Error
-        
-        # Error status for GUI
-        try {
-            if ($Global:TextBlockStatus) {
-                $Global:TextBlockStatus.Text = "Error: $ErrorMessage"
-            }
-        } catch {
-            Write-ADReportLog -Message "Could not update GUI error status: $($_.Exception.Message)" -Type Warning
-        }
         
         return @()
     }
@@ -11975,6 +11637,16 @@ function Get-AdvancedDelegations {
         
         $Results = [System.Collections.Generic.List[object]]::new()
         $DomainDN = (Get-ADDomain).DistinguishedName
+        # Das betroffene Attribut bzw. Recht steht als GUID in ObjectType, nicht in ActiveDirectoryRights
+        $sensitiveRights = @{
+            'bf967a68-0de6-11d0-a285-00aa003049e2' = @{ Right = 'WriteProperty'; Impact = 'Can modify userAccountControl (enable accounts, disable pre-authentication, allow delegation)' }
+            'bf967a0a-0de6-11d0-a285-00aa003049e2' = @{ Right = 'WriteProperty'; Impact = 'Can modify pwdLastSet (force or suppress password change)' }
+            'bf9679c0-0de6-11d0-a285-00aa003049e2' = @{ Right = 'WriteProperty|Self'; Impact = 'Can modify group membership' }
+            'f3a64788-5306-11d1-a9c5-0000f80367c1' = @{ Right = 'WriteProperty|Self'; Impact = 'Can modify service principal names (targeted Kerberoasting)' }
+            '3f78c3e5-f79a-46bd-a0b8-9d18116ddc79' = @{ Right = 'WriteProperty'; Impact = 'Can configure resource-based constrained delegation' }
+            '5b47d60f-6090-40b2-9f37-2a4de88f3063' = @{ Right = 'WriteProperty'; Impact = 'Can add key credentials (shadow credentials)' }
+            '00299570-246d-11d0-a768-00aa006e0529' = @{ Right = 'ExtendedRight'; Impact = 'Can reset passwords without knowing the current one' }
+        }
         
         # Critical containers to analyze
         $CriticalContainers = @(
@@ -12018,9 +11690,9 @@ function Get-AdvancedDelegations {
                                     $riskLevel = "Critical"
                                     $securityImpact = "Full control delegation - can modify any attribute and permissions"
                                 }
-                                elseif ($activeDirectoryRights -match "WriteProperty.*userAccountControl|WriteProperty.*pwdLastSet") {
+                                elseif ($sensitiveRights.ContainsKey([string]$ace.ObjectType) -and $activeDirectoryRights -match $sensitiveRights[[string]$ace.ObjectType].Right) {
                                     $riskLevel = "High" 
-                                    $securityImpact = "Can modify critical user account properties"
+                                    $securityImpact = $sensitiveRights[[string]$ace.ObjectType].Impact
                                 }
                                 elseif ($activeDirectoryRights -match "WriteProperty|CreateChild|DeleteChild") {
                                     $riskLevel = "Medium"
@@ -12156,7 +11828,7 @@ function Get-SchemaPermissions {
             'DeleteChild',
             'DeleteTree',
             'GenericAll',
-            'ControlAccess'
+            'ExtendedRight'
         )
         
         
@@ -12220,6 +11892,8 @@ function Get-SchemaPermissions {
                         # Determine if the principal is expected/safe
                         $identity = $ace.IdentityReference.Value
                         $isSafePrincipal = Test-ADSafeIdentity -Identity $identity
+                        # Standardrechte der Schema-Admins/SYSTEM stehen an tausenden Objekten und sind kein Befund
+                        if ($isSafePrincipal) { continue }
 
                     # Risk assessment
                     $riskLevel = "Low"
@@ -12294,73 +11968,23 @@ function Get-SchemaPermissions {
         }, TreeStructure, SchemaObjectName)
         
         Write-ADReportLog -Message "Schema permissions analysis completed. Found $($SortedResults.Count) permission entries across $($SchemaObjects.Count) schema objects" -Type Info -Terminal
-        
-        # Update GUI with results
-        try {
-            if ($SortedResults.Count -gt 0) {
-                # Update DataGrid with results
-                if ($Global:DataGridResults) {
-                    $Global:DataGridResults.ItemsSource = $SortedResults
-                }
-                
-                # Update status with risk summary
-                $criticalCount = @($SortedResults | Where-Object { $_.RiskLevel -eq "Critical" }).Count
-                $highCount = @($SortedResults | Where-Object { $_.RiskLevel -eq "High" }).Count
-                $mediumCount = @($SortedResults | Where-Object { $_.RiskLevel -eq "Medium" }).Count
-                
-                if ($Global:TextBlockStatus) {
-                    $Global:TextBlockStatus.Text = "Schema permissions analysis completed. $($SortedResults.Count) permission(s) found. Critical: $criticalCount, High: $highCount, Medium: $mediumCount"
-                }
-                
-                # Set status indicator based on highest risk
-                if ($Global:StatusIndicator) {
-                    if ($criticalCount -gt 0) {
-                        $Global:StatusIndicator.Fill = "#FFFF0000"  # Red for critical
-                    } elseif ($highCount -gt 0) {
-                        $Global:StatusIndicator.Fill = "#FFFF8000"  # Orange for high
-                    } elseif ($mediumCount -gt 0) {
-                        $Global:StatusIndicator.Fill = "#FFFFFF00"  # Yellow for medium
-                    } else {
-                        $Global:StatusIndicator.Fill = "#FF00C800"  # Green for low/safe
-                    }
-                }
-            } else {
-                # No results found
-                if ($Global:DataGridResults) {
-                    $Global:DataGridResults.ItemsSource = @()
-                }
-                if ($Global:TextBlockStatus) {
-                    $Global:TextBlockStatus.Text = "Schema permissions analysis completed. No concerning permissions found."
-                }
-                if ($Global:StatusIndicator) {
-                    $Global:StatusIndicator.Fill = "#FF00C800"  # Green for safe
-                }
-            }
-        } catch {
-            Write-ADReportLog -Message "Could not update GUI: $($_.Exception.Message)" -Type Warning
+        if ($SortedResults.Count -eq 0) {
+            return @([PSCustomObject]@{
+                TreeStructure = "🔐 Schema Security Analysis"
+                SchemaObjectName = "No findings"
+                ObjectType = "N/A"
+                IdentityReference = "N/A"
+                PermissionsGranted = "None"
+                RiskLevel = "Low"
+                SecurityImpact = "Only default administrative accounts have write access to the $($SchemaObjects.Count) schema objects"
+                Recommendation = "No action required"
+            })
         }
-        
         return $SortedResults
         
     } catch {
         $ErrorMessage = "Error analyzing schema permissions: $($_.Exception.Message)"
         Write-ADReportLog -Message $ErrorMessage -Type Error
-        
-        # Update GUI error state
-        try {
-            if ($Global:StatusIndicator) {
-                $Global:StatusIndicator.Fill = "#FFFF0000"  # Red for error
-            }
-            if ($Global:DataGridResults) {
-                $Global:DataGridResults.ItemsSource = @()
-            }
-            if ($Global:TextBlockStatus) {
-                $Global:TextBlockStatus.Text = "Error analyzing schema permissions: $ErrorMessage"
-            }
-        } catch {
-            Write-ADReportLog -Message "Could not update GUI error state: $($_.Exception.Message)" -Type Warning
-        }
-        
         return @()
     }
 }
@@ -12412,7 +12036,6 @@ Function Get-ExpiredPasswordUsers {
                 $daysUntilExpiration = 0
                 $passwordAge = "Unknown"
                 $expirationDate = "Never"
-                $expirationDateTime = $null
                 $riskLevel = "Low"
                 $statusDetails = ""
                 
@@ -12432,7 +12055,6 @@ Function Get-ExpiredPasswordUsers {
                     $riskLevel = "Medium"
                     $statusDetails = "Password never expires"
                     $daysUntilExpiration = 9999  # Sort to bottom
-                    $expirationDateTime = [DateTime]::MaxValue
                     
                     if ($null -eq $user.PasswordLastSet) {
                         $passwordAge = "Never set"
@@ -12451,7 +12073,6 @@ Function Get-ExpiredPasswordUsers {
                         $riskLevel = "Critical"
                         $statusDetails = "Password never set"
                         $daysUntilExpiration = -9998  # Sort near top as critical
-                        $expirationDateTime = [DateTime]::MinValue
                     } else {
                         # Calculate password age and expiration
                         $passwordAgeTimeSpan = $CurrentDate - $user.PasswordLastSet
@@ -12460,7 +12081,6 @@ Function Get-ExpiredPasswordUsers {
                         # Calculate expiration date
                         $calculatedExpirationDate = if ($expiryTime -gt 0) { [DateTime]::FromFileTime($expiryTime) } else { $user.PasswordLastSet.AddDays($MaxPasswordAge) }
                         $expirationDate = $calculatedExpirationDate.ToString("dd.MM.yyyy")
-                        $expirationDateTime = $calculatedExpirationDate
                         
                         # Calculate days until expiration (negative if expired)
                         $daysUntilExpiration = [Math]::Round(($calculatedExpirationDate - $CurrentDate).TotalDays)
@@ -12514,6 +12134,12 @@ Function Get-ExpiredPasswordUsers {
                     }
                 }
                 
+                # Deaktivierte Konten sind nicht anmeldefähig (betrifft auch Gast und krbtgt)
+                if (-not $user.Enabled -and $riskLevel -in @("Critical", "High", "Medium")) {
+                    $riskLevel = "Low"
+                    $statusDetails += " (account disabled)"
+                }
+                
                 # Add user to results (ALL users, not just problematic ones)
                 $PasswordUsers.Add(([PSCustomObject]@{
                     DisplayName = $user.DisplayName
@@ -12524,7 +12150,6 @@ Function Get-ExpiredPasswordUsers {
                     PasswordLastSet = if ($user.PasswordLastSet) { $user.PasswordLastSet.ToString("dd.MM.yyyy HH:mm") } else { "Never" }
                     PasswordAge = $passwordAge
                     ExpirationDate = $expirationDate
-                    ExpirationDateTime = $expirationDateTime
                     DaysUntilExpiration = $daysUntilExpiration
                     StatusDetails = $statusDetails
                     RiskLevel = $riskLevel
@@ -12550,7 +12175,6 @@ Function Get-ExpiredPasswordUsers {
                     PasswordLastSet = "Error"
                     PasswordAge = "Error"
                     ExpirationDate = "Error"
-                    ExpirationDateTime = [DateTime]::MaxValue
                     DaysUntilExpiration = -9997
                     StatusDetails = "Error processing user"
                     RiskLevel = "Critical"
@@ -12569,8 +12193,7 @@ Function Get-ExpiredPasswordUsers {
         
         # Sort results: 
         # 1. Critical issues first (by RiskLevel)
-        # 2. Then by expiration date (earliest expiration first)
-        # 3. Then by DaysUntilExpiration as fallback
+        # 2. Then by days until expiration
         $SortedResults = @($PasswordUsers | Sort-Object @{
             Expression = {
                 switch ($_.RiskLevel) {
@@ -12582,9 +12205,6 @@ Function Get-ExpiredPasswordUsers {
                     default { 6 }
                 }
             }
-        }, @{
-            Expression = { $_.ExpirationDateTime }
-            Ascending = $true
         }, DaysUntilExpiration)
         
         Write-ADReportLog -Message "Password expiration analysis completed. Analyzed $($SortedResults.Count) users." -Type Info -Terminal
@@ -12615,7 +12235,6 @@ Function Get-ExpiredPasswordUsers {
             PasswordLastSet = "Error"
             PasswordAge = "Error"
             ExpirationDate = "Error"
-            ExpirationDateTime = [DateTime]::MaxValue
             DaysUntilExpiration = -9999
             StatusDetails = "Function failed"
             RiskLevel = "Critical"
@@ -12835,6 +12454,44 @@ Function Invoke-EasyADEventQuery {
         }
     }
     return $result
+}
+
+# Sicherheitsereignisse entstehen auf dem DC, der die Anfrage bearbeitet - daher alle DCs abfragen und zusammenführen.
+# Status 'Fehler' nur, wenn kein einziger DC lesbar war; einzelne Ausfälle stehen in Status und FailedServers.
+Function Invoke-EasyADEventQueryAllDC {
+    param(
+        [Parameter(Mandatory=$true)][object[]]$DomainControllers,
+        [string]$LogName = 'Security',
+        [int[]]$EventId,
+        [DateTime]$StartTime = (Get-Date).AddDays(-1),
+        [int]$MaxEvents = 500
+    )
+    $events = New-Object System.Collections.Generic.List[object]
+    $failed = New-Object System.Collections.Generic.List[string]
+    $limited = New-Object System.Collections.Generic.List[string]
+    $servers = @($DomainControllers | ForEach-Object { "$($_.HostName)" } | Where-Object { $_ } | Select-Object -Unique)
+    foreach ($server in $servers) {
+        $query = Invoke-EasyADEventQuery -ComputerName $server -LogName $LogName -EventId $EventId -StartTime $StartTime -MaxEvents $MaxEvents
+        if ($query.Status -eq 'Fehler') {
+            $failed.Add("${server}: $($query.Error)")
+            Write-ADReportLog -Message "Ereignisse ($LogName) auf $server nicht lesbar: $($query.Error)" -Type Warning
+            continue
+        }
+        if ($query.Status -like 'Limit*') { $limited.Add($server) }
+        foreach ($evt in $query.Events) { $events.Add($evt) }
+    }
+    $status = "$($servers.Count - $failed.Count) von $($servers.Count) DCs gelesen"
+    if ($limited.Count -gt 0) { $status += " | Limit $MaxEvents erreicht auf: $($limited -join ', ')" }
+    if ($failed.Count -gt 0) { $status += " | Nicht lesbar: $($failed -join '; ')" }
+    if ($failed.Count -eq $servers.Count) { $status = 'Fehler' }
+    return [PSCustomObject]@{
+        ComputerName = $servers -join ', '
+        LogName = $LogName
+        Events = $events.ToArray()
+        Status = $status
+        Error = $failed -join '; '
+        FailedServers = $failed.ToArray()
+    }
 }
 
 # Liest EventData eines Events als Hashtable (Name -> Wert)
@@ -13430,12 +13087,12 @@ Function Get-NTLMAuditReport {
             }
         }
 
-        # NTLM-Events 8004 (Domain Controller NTLM-Authentifizierung) auf dem PDC
-        $query = Invoke-EasyADEventQuery -ComputerName $ctx.PDC -LogName 'Microsoft-Windows-NTLM/Operational' -EventId 8004 -StartTime (Get-Date).AddDays(-$Days) -MaxEvents $MaxEvents
+        # NTLM-Events 8004 (Domain Controller NTLM-Authentifizierung) auf allen DCs
+        $query = Invoke-EasyADEventQueryAllDC -DomainControllers $ctx.DomainControllers -LogName 'Microsoft-Windows-NTLM/Operational' -EventId 8004 -StartTime (Get-Date).AddDays(-$Days) -MaxEvents $MaxEvents
         if ($query.Status -eq 'Fehler') {
-            $Results.Add((New-EasyADReportRow -Columns $Columns -Values @{ Category = 'Event 8004'; DomainController = $ctx.PDC; Setting = '-'; Assessment = 'Kein Zugriff'; Details = $query.Error }))
+            $Results.Add((New-EasyADReportRow -Columns $Columns -Values @{ Category = 'Event 8004'; DomainController = $query.ComputerName; Setting = '-'; Assessment = 'Kein Zugriff'; Details = $query.Error }))
         } elseif ($query.Events.Count -eq 0) {
-            $Results.Add((New-EasyADReportRow -Columns $Columns -Values @{ Category = 'Event 8004'; DomainController = $ctx.PDC; Setting = '-'; Value = '0'; Assessment = 'Info'; Details = "Keine NTLM-Audit-Events in den letzten $Days Tagen (Auditing evtl. nicht aktiv)" }))
+            $Results.Add((New-EasyADReportRow -Columns $Columns -Values @{ Category = 'Event 8004'; DomainController = $query.ComputerName; Setting = '-'; Value = '0'; Assessment = 'Info'; Details = "Keine NTLM-Audit-Events in den letzten $Days Tagen (Auditing evtl. nicht aktiv)" }))
         } else {
             $groups = @{}
             foreach ($evt in $query.Events) {
@@ -13446,7 +13103,7 @@ Function Get-NTLMAuditReport {
                 if ($data['WorkstationName']) { [void]$groups[$key].Workstations.Add($data['WorkstationName']) }
             }
             foreach ($key in ($groups.Keys | Sort-Object { $groups[$_].Count } -Descending)) {
-                $Results.Add((New-EasyADReportRow -Columns $Columns -Values @{ Category = 'Event 8004'; DomainController = $ctx.PDC; Setting = $key; Value = $groups[$key].Count; Assessment = 'NTLM-Nutzung'; Details = "Clients: $((@($groups[$key].Workstations) | Select-Object -First 10) -join ', ') | $($query.Status)" }))
+                $Results.Add((New-EasyADReportRow -Columns $Columns -Values @{ Category = 'Event 8004'; DomainController = $query.ComputerName; Setting = $key; Value = $groups[$key].Count; Assessment = 'NTLM-Nutzung'; Details = "Clients: $((@($groups[$key].Workstations) | Select-Object -First 10) -join ', ') | $($query.Status)" }))
             }
         }
         Write-ADReportLog -Message "NTLM-Audit abgeschlossen. $($Results.Count) Einträge." -Type Info
@@ -13574,14 +13231,14 @@ Function Get-PasswordSprayReport {
     $Results = New-Object System.Collections.Generic.List[object]
     try {
         $ctx = Get-EasyADContext
-        Write-ADReportLog -Message "Analysiere fehlgeschlagene Anmeldungen (4625/4771) auf $($ctx.PDC)..." -Type Info
-        $query = Invoke-EasyADEventQuery -ComputerName $ctx.PDC -LogName 'Security' -EventId 4625, 4771 -StartTime (Get-Date).AddHours(-$Hours) -MaxEvents $MaxEvents
+        Write-ADReportLog -Message "Analysiere fehlgeschlagene Anmeldungen (4625/4771) auf allen Domänencontrollern..." -Type Info
+        $query = Invoke-EasyADEventQueryAllDC -DomainControllers $ctx.DomainControllers -LogName 'Security' -EventId 4625, 4771 -StartTime (Get-Date).AddHours(-$Hours) -MaxEvents $MaxEvents
         if ($query.Status -eq 'Fehler') {
-            $Results.Add((New-EasyADReportRow -Columns $Columns -Values @{ Source = $ctx.PDC; Assessment = 'Kein Zugriff'; Details = "Security-Log nicht lesbar: $($query.Error)" }))
+            $Results.Add((New-EasyADReportRow -Columns $Columns -Values @{ Source = $query.ComputerName; Assessment = 'Kein Zugriff'; Details = "Security-Log nicht lesbar: $($query.Error)" }))
             return $Results.ToArray()
         }
         if ($query.Events.Count -eq 0) {
-            $Results.Add((New-EasyADReportRow -Columns $Columns -Values @{ Source = $ctx.PDC; FailedAttempts = 0; Assessment = 'OK'; Details = "Keine fehlgeschlagenen Anmeldungen in den letzten $Hours Stunden" }))
+            $Results.Add((New-EasyADReportRow -Columns $Columns -Values @{ Source = $query.ComputerName; FailedAttempts = 0; Assessment = 'OK'; Details = "Keine fehlgeschlagenen Anmeldungen in den letzten $Hours Stunden | $($query.Status)" }))
             return $Results.ToArray()
         }
         $buckets = @{}
@@ -13609,11 +13266,11 @@ Function Get-PasswordSprayReport {
             $Results.Add((New-EasyADReportRow -Columns $Columns -Values @{
                 Source = $bucket.Source; WindowStart = $bucket.Start; WindowEnd = $bucket.End; FailedAttempts = $bucket.Count; DistinctUsers = $bucket.Users.Count
                 SampleUsers = ((@($bucket.Users) | Select-Object -First 10) -join ', '); EventIds = ((@($bucket.Ids) | Sort-Object) -join ', ')
-                Assessment = $assessment; Details = "Zeitfenster $WindowMinutes Min. | Quelle: $($ctx.PDC) | $($query.Status)"
+                Assessment = $assessment; Details = "Zeitfenster $WindowMinutes Min. | $($query.Status)"
             }))
         }
         if ($Results.Count -eq 0) {
-            $Results.Add((New-EasyADReportRow -Columns $Columns -Values @{ Source = $ctx.PDC; FailedAttempts = $query.Events.Count; Assessment = 'OK'; Details = "Keine auffälligen Muster ($($query.Events.Count) Fehlanmeldungen ausgewertet)" }))
+            $Results.Add((New-EasyADReportRow -Columns $Columns -Values @{ Source = $query.ComputerName; FailedAttempts = $query.Events.Count; Assessment = 'OK'; Details = "Keine auffälligen Muster ($($query.Events.Count) Fehlanmeldungen ausgewertet)" }))
         }
         Write-ADReportLog -Message "Password-Spray-Analyse abgeschlossen. $($query.Events.Count) Events ausgewertet." -Type Info
     } catch {
@@ -14564,9 +14221,9 @@ Function Get-ComputerTrustErrorReport {
                 LastLogonDate = $computer.LastLogonDate; LastLogonDays = $logonAge; Issue = $issue; Source = 'AD-Attribute'; Risk = $risk; Recommendation = $recommendation
             }))
         }
-        $query = Invoke-EasyADEventQuery -ComputerName $ctx.PDC -LogName 'System' -EventId 5722, 5723, 5805 -StartTime (Get-Date).AddDays(-$Days) -MaxEvents $MaxEvents
+        $query = Invoke-EasyADEventQueryAllDC -DomainControllers $ctx.DomainControllers -LogName 'System' -EventId 5722, 5723, 5805 -StartTime (Get-Date).AddDays(-$Days) -MaxEvents $MaxEvents
         if ($query.Status -eq 'Fehler') {
-            $Results.Add((New-EasyADReportRow -Columns $Columns -Values @{ ComputerName = $ctx.PDC; Issue = 'Netlogon-Events nicht lesbar'; Source = 'Event 5722/5723/5805'; Risk = 'Info'; Recommendation = $query.Error }))
+            $Results.Add((New-EasyADReportRow -Columns $Columns -Values @{ ComputerName = $query.ComputerName; Issue = 'Netlogon-Events nicht lesbar'; Source = 'Event 5722/5723/5805'; Risk = 'Info'; Recommendation = $query.Error }))
         } else {
             $groups = @{}
             foreach ($evt in $query.Events) {
@@ -14581,7 +14238,7 @@ Function Get-ComputerTrustErrorReport {
             foreach ($name in $groups.Keys) {
                 $Results.Add((New-EasyADReportRow -Columns $Columns -Values @{
                     ComputerName = $name; LastLogonDate = $groups[$name].Last; Issue = "Netlogon-Authentifizierung fehlgeschlagen ($($groups[$name].Count)x, Event $((@($groups[$name].Ids)) -join '/'))"
-                    Source = "Event-Log $($ctx.PDC)"; Risk = 'Hoch'; Recommendation = 'Secure Channel reparieren (Test-ComputerSecureChannel -Repair) oder Computer neu aufnehmen'
+                    Source = "Event-Log aller DCs"; Risk = 'Hoch'; Recommendation = 'Secure Channel reparieren (Test-ComputerSecureChannel -Repair) oder Computer neu aufnehmen'
                 }))
             }
         }
@@ -14986,11 +14643,11 @@ Function Get-PrivilegedOperationReport {
     $Results = New-Object System.Collections.Generic.List[object]
     try {
         $ctx = Get-EasyADContext
-        Write-ADReportLog -Message "Lese privilegierte Operationen (4672/4728/4732/4756) auf $($ctx.PDC)..." -Type Info
+        Write-ADReportLog -Message "Lese privilegierte Operationen (4672/4728/4732/4756) auf allen Domänencontrollern..." -Type Info
         $start = (Get-Date).AddDays(-$Days)
-        $changes = Invoke-EasyADEventQuery -ComputerName $ctx.PDC -EventId 4728, 4732, 4756 -StartTime $start -MaxEvents $MaxEvents
+        $changes = Invoke-EasyADEventQueryAllDC -DomainControllers $ctx.DomainControllers -EventId 4728, 4732, 4756 -StartTime $start -MaxEvents $MaxEvents
         if ($changes.Status -eq 'Fehler') {
-            $Results.Add((New-EasyADReportRow -Columns $Columns -Values @{ Operation = 'Gruppenänderungen'; DomainController = $ctx.PDC; Details = "Kein Zugriff: $($changes.Error)" }))
+            $Results.Add((New-EasyADReportRow -Columns $Columns -Values @{ Operation = 'Gruppenänderungen'; DomainController = $changes.ComputerName; Details = "Kein Zugriff: $($changes.Error)" }))
         } else {
             $names = @{ 4728 = 'Mitglied zu globaler Sicherheitsgruppe hinzugefügt'; 4732 = 'Mitglied zu lokaler Sicherheitsgruppe hinzugefügt'; 4756 = 'Mitglied zu universeller Sicherheitsgruppe hinzugefügt' }
             foreach ($evt in $changes.Events) {
@@ -14999,13 +14656,13 @@ Function Get-PrivilegedOperationReport {
                 if (-not $member -or $member -eq '-') { $member = "$($data['MemberSid'])" }
                 $Results.Add((New-EasyADReportRow -Columns $Columns -Values @{
                     TimeCreated = $evt.TimeCreated; EventId = $evt.Id; Operation = $names[$evt.Id]; Account = $member; Target = "$($data['TargetDomainName'])\$($data['TargetUserName'])"
-                    PerformedBy = "$($data['SubjectDomainName'])\$($data['SubjectUserName'])"; Count = 1; DomainController = $ctx.PDC; Details = $changes.Status
+                    PerformedBy = "$($data['SubjectDomainName'])\$($data['SubjectUserName'])"; Count = 1; DomainController = "$($evt.MachineName)"; Details = $changes.Status
                 }))
             }
         }
-        $special = Invoke-EasyADEventQuery -ComputerName $ctx.PDC -EventId 4672 -StartTime $start -MaxEvents $MaxEvents
+        $special = Invoke-EasyADEventQueryAllDC -DomainControllers $ctx.DomainControllers -EventId 4672 -StartTime $start -MaxEvents $MaxEvents
         if ($special.Status -eq 'Fehler') {
-            $Results.Add((New-EasyADReportRow -Columns $Columns -Values @{ Operation = 'Spezielle Berechtigungen (4672)'; DomainController = $ctx.PDC; Details = "Kein Zugriff: $($special.Error)" }))
+            $Results.Add((New-EasyADReportRow -Columns $Columns -Values @{ Operation = 'Spezielle Berechtigungen (4672)'; DomainController = $changes.ComputerName; Details = "Kein Zugriff: $($special.Error)" }))
         } else {
             $agg = @{}
             foreach ($evt in $special.Events) {
@@ -15013,19 +14670,20 @@ Function Get-PrivilegedOperationReport {
                 $user = "$($data['SubjectUserName'])"
                 if (-not $user -or $user.EndsWith('$') -or $data['SubjectUserSid'] -in @('S-1-5-18', 'S-1-5-19', 'S-1-5-20')) { continue }
                 $key = "$($data['SubjectDomainName'])\$user"
-                if (-not $agg.ContainsKey($key)) { $agg[$key] = @{ Count = 0; Last = $evt.TimeCreated; Privileges = "$($data['PrivilegeList'])" -replace '\s+', ' ' } }
+                if (-not $agg.ContainsKey($key)) { $agg[$key] = @{ Count = 0; Last = $evt.TimeCreated; Servers = New-Object System.Collections.Generic.HashSet[string]; Privileges = "$($data['PrivilegeList'])" -replace '\s+', ' ' } }
                 $agg[$key].Count++
+                [void]$agg[$key].Servers.Add("$($evt.MachineName)")
                 if ($evt.TimeCreated -gt $agg[$key].Last) { $agg[$key].Last = $evt.TimeCreated }
             }
             foreach ($key in $agg.Keys) {
                 $Results.Add((New-EasyADReportRow -Columns $Columns -Values @{
                     TimeCreated = $agg[$key].Last; EventId = 4672; Operation = 'Anmeldung mit speziellen Berechtigungen'; Account = $key; Count = $agg[$key].Count
-                    DomainController = $ctx.PDC; Details = "Privilegien: $($agg[$key].Privileges) | $($special.Status)"
+                    DomainController = ((@($agg[$key].Servers) | Sort-Object) -join ', '); Details = "Privilegien: $($agg[$key].Privileges) | $($special.Status)"
                 }))
             }
         }
         if ($Results.Count -eq 0) {
-            $Results.Add((New-EasyADReportRow -Columns $Columns -Values @{ Operation = 'Keine Ereignisse'; DomainController = $ctx.PDC; Details = "Keine privilegierten Operationen in den letzten $Days Tagen protokolliert" }))
+            $Results.Add((New-EasyADReportRow -Columns $Columns -Values @{ Operation = 'Keine Ereignisse'; DomainController = $changes.ComputerName; Details = "Keine privilegierten Operationen in den letzten $Days Tagen protokolliert | $($changes.Status)" }))
         }
         $sorted = @($Results | Sort-Object TimeCreated -Descending)
         Write-ADReportLog -Message "Privileged Operation Tracking abgeschlossen. $($sorted.Count) Einträge." -Type Info
@@ -15897,7 +15555,7 @@ Function Get-NamingConventionReport {
 Function Get-ADNetworkTopology {
     [CmdletBinding()]
     param(
-        [ValidateSet("DomainControllers", "Sites", "OUHierarchy", "Trusts")]
+        [ValidateSet("DomainControllers", "Sites")]
         [string]$ViewType = "DomainControllers"
     )
     
@@ -16101,7 +15759,7 @@ Function Draw-TopologyOnCanvas {
 Function Get-SecurityHeatMapData {
     [CmdletBinding()]
     param(
-        [ValidateSet("PasswordSecurity", "AccountActivity", "PrivilegeLevel", "Compliance")]
+        [ValidateSet("PasswordSecurity", "AccountActivity")]
         [string]$MetricType = "PasswordSecurity",
         
         [ValidateSet("Department", "OU", "Manager")]
@@ -16117,7 +15775,7 @@ Function Get-SecurityHeatMapData {
         # Gruppiere Benutzer
         $groups = switch ($GroupBy) {
             "Department" { $users | Group-Object Department | Where-Object { $_.Name } }
-            "OU" { $users | Group-Object { ($_.DistinguishedName -split ',')[1] } }
+            "OU" { $users | Group-Object { ($_.DistinguishedName -split '(?<!\\),')[1] } }
             "Manager" { $users | Group-Object Manager | Where-Object { $_.Name } }
         }
         
@@ -16212,7 +15870,8 @@ Function Draw-SecurityHeatMap {
     $Container.ColumnDefinitions.Clear()
     
     # Berechne Grid-Layout
-    $itemCount = $HeatMapData.Count
+    $itemCount = @($HeatMapData).Count
+    if ($itemCount -eq 0) { return }
     $cols = [Math]::Ceiling([Math]::Sqrt($itemCount))
     $rows = [Math]::Ceiling($itemCount / $cols)
     
@@ -16699,6 +16358,391 @@ function Update-ExportArea {
     $script:ExportArea = $area
 }
 
+# Bereitet Zeilen für den Export auf: Mehrfachwerte (z.B. memberOf) als Text statt als Typname.
+# -ProtectFormulas maskiert Zeichenketten, die Excel als Formel ausführen würde (Telefonnummern und negative Zahlen bleiben unverändert).
+function ConvertTo-ADExportRow {
+    param(
+        [AllowNull()]$Rows,
+        [switch]$ProtectFormulas
+    )
+    foreach ($row in $Rows) {
+        if ($null -eq $row) { continue }
+        $exportRow = [ordered]@{}
+        foreach ($prop in $row.PSObject.Properties) {
+            $value = $prop.Value
+            if ($value -is [System.Collections.IEnumerable] -and $value -isnot [string]) {
+                $value = @($value | ForEach-Object { [string]$_ }) -join '; '
+            }
+            if ($ProtectFormulas -and $value -is [string] -and ($value -match '^[=@\t\r]' -or ($value -match '^[+-]' -and $value -notmatch '^[+-][\d\s()./-]*$'))) {
+                $value = "'" + $value
+            }
+            $exportRow[$prop.Name] = $value
+        }
+        [PSCustomObject]$exportRow
+    }
+}
+
+function Export-ADReportCsv {
+    param(
+        [Parameter(Mandatory=$true)]$Rows,
+        [Parameter(Mandatory=$true)][string]$Path
+    )
+    ConvertTo-ADExportRow -Rows $Rows -ProtectFormulas | Export-Csv -LiteralPath $Path -NoTypeInformation -Encoding UTF8 -Delimiter ';' -ErrorAction Stop
+}
+
+function Export-ADReportHtml {
+    param(
+        [Parameter(Mandatory=$true)]$Rows,
+        [Parameter(Mandatory=$true)][string]$Path,
+        [AllowNull()][AllowEmptyString()][string]$Area,
+        # Dateinamen in Tabellenzellen als Link ausgeben (Übersicht des Gesamtberichts)
+        [switch]$LinkFiles
+    )
+    # HTML Design optimiert für DIN A4 Querformat
+    $HtmlHead = @"
+<meta http-equiv='Content-Type' content='text/html; charset=utf-8' />
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Active Directory Report</title>
+<style>
+  @media print {
+    @page {
+      size: A4 landscape;
+      margin: 2cm;
+    }
+    body {
+      width: 29.7cm;
+      height: 21cm;
+      margin: 0 auto;
+    }
+  }
+  
+  :root {
+    --primary-color: #0078D4;
+    --border-color: #E1E1E1;
+  }
+  
+  body { 
+    font-family: 'Segoe UI', Arial, sans-serif;
+    margin: 0;
+    padding: 15px;
+    background: white;
+    color: #333;
+    line-height: 1.4;
+    font-size: 10pt;
+    max-width: 29.7cm;
+    min-height: 21cm;
+    margin: 0 auto;
+    box-sizing: border-box;
+  }
+  
+  .container {
+    width: 100%;
+    min-height: calc(21cm - 4cm); /* A4 height minus margins */
+    margin: 0 auto;
+    background: white;
+    display: flex;
+    flex-direction: column;
+  }
+  
+  table { 
+    border-collapse: collapse;
+    width: 100%;
+    margin: 15px 0;
+    page-break-inside: auto;
+  }
+  
+  tr { 
+    page-break-inside: avoid;
+    page-break-after: auto;
+  }
+  
+  th, td { 
+    padding: 6px 8px;
+    text-align: left;
+    border: 1px solid var(--border-color);
+    font-size: 9pt;
+    word-wrap: break-word;
+    max-width: 250px;
+  }
+  
+  th {
+    background-color: var(--primary-color);
+    color: white;
+    font-weight: 600;
+  }
+  
+  tr:nth-child(even) { 
+    background-color: #F8F9FA;
+  }
+  
+  h1 { 
+    text-align: center;
+    color: var(--primary-color);
+    font-size: 16pt;
+    margin: 10px 0 20px 0;
+    padding-bottom: 10px;
+    border-bottom: 2px solid var(--border-color);
+  }
+  
+  .timestamp {
+    text-align: right;
+    color: #666;
+    font-size: 8pt;
+    margin: 10px 0;
+  }
+
+  .footer {
+    text-align: center;
+    border-top: 1px solid var(--border-color);
+    padding-top: 10px;
+    margin-top: auto;
+    font-size: 8pt;
+    color: #666;
+    width: 100%;
+    position: relative;
+    bottom: 0;
+  }
+
+  @media print {
+    .container {
+      width: 100%;
+      max-width: none;
+    }
+    
+    table {
+      font-size: 9pt;
+    }
+    
+    th, td {
+      padding: 4px 6px;
+    }
+  }
+</style>
+"@
+    $DateTimeNow = Get-Date -Format "dd.MM.yyyy HH:mm:ss"
+    $ReportTitle = if ($Area) { [System.Net.WebUtility]::HtmlEncode("Active Directory Report - $Area") } else { "Active Directory Report" }
+
+    $HtmlBody = @"
+<div class="container">
+    <h1>$ReportTitle</h1>
+    <div class="timestamp">Erstellt am $DateTimeNow mit ActiveDirectory_Audit</div>
+"@
+
+    $HtmlFooter = @"
+</div>
+<div class="footer">
+    <p>Copyright © $(Get-Date -Format "yyyy") |  Autor: Andreas Hepp | Webseite: <a href="https://www.phinit.de">www.phinit.de</a> / <a href="https://www.psscripts.de">www.psscripts.de</a></p>
+</div>
+"@
+
+    ConvertTo-ADExportRow -Rows $Rows | ConvertTo-Html -Head $HtmlHead -Body $HtmlBody | ForEach-Object {
+        $line = $_
+        if ($LinkFiles) { $line = $line -replace '<td>([\p{L}\p{Nd}_-]+\.(?:csv|html))</td>', '<td><a href="$1">$1</a></td>' }
+        $line -replace '</body>', "$HtmlFooter</body>"
+    } | Out-File -LiteralPath $Path -Encoding UTF8 -ErrorAction Stop
+}
+
+# Export der aktuell angezeigten Ergebnisse (Buttons CSV und HTML)
+function Invoke-ADReportExport {
+    param([Parameter(Mandatory=$true)][ValidateSet('CSV', 'HTML')][string]$Format)
+
+    Write-ADReportLog -Message "Preparing $Format export..." -Type Info
+    if ($null -eq $Global:DataGridResults.ItemsSource -or $Global:DataGridResults.Items.Count -eq 0) {
+        Write-ADReportLog -Message "No data available for export." -Type Warning
+        [System.Windows.Forms.MessageBox]::Show("Es sind keine Daten zum Exportieren vorhanden.", "Hinweis", "OK", "Information") | Out-Null
+        return
+    }
+
+    $SaveFileDialog = New-Object System.Windows.Forms.SaveFileDialog
+    $SaveFileDialog.Filter = if ($Format -eq 'CSV') { "CSV (Comma delimited) (*.csv)|*.csv" } else { "HTML File (*.html;*.htm)|*.html;*.htm" }
+    $SaveFileDialog.Title = "Save $Format file as"
+    $SaveFileDialog.FileName = Get-ExportFileName -Area $script:ExportArea -Extension $Format.ToLower()
+    $SaveFileDialog.InitialDirectory = [Environment]::GetFolderPath("MyDocuments")
+    if ($SaveFileDialog.ShowDialog() -ne "OK") {
+        Write-ADReportLog -Message "$Format export canceled by user." -Type Info
+        return
+    }
+
+    $FilePath = $SaveFileDialog.FileName
+    try {
+        if ($Format -eq 'CSV') {
+            Export-ADReportCsv -Rows $Global:DataGridResults.ItemsSource -Path $FilePath
+        } else {
+            Export-ADReportHtml -Rows $Global:DataGridResults.ItemsSource -Path $FilePath -Area $script:ExportArea
+        }
+        $Global:TextBlockStatus.Text = "Daten erfolgreich nach $FilePath exportiert."
+        [System.Windows.Forms.MessageBox]::Show("Data successfully exported!", "$Format Export", "OK", "Information") | Out-Null
+    } catch {
+        Write-ADReportLog -Message "Error in $Format export: $($_.Exception.Message)" -Type Error
+        [System.Windows.Forms.MessageBox]::Show("Fehler beim Exportieren der Daten: $($_.Exception.Message)", "Export Fehler", "OK", "Error") | Out-Null
+    }
+}
+
+# Fragt das Format des Gesamtberichts ab; leere Rückgabe = abgebrochen
+function Show-FullReportFormatDialog {
+    param(
+        [int]$ReportCount,
+        [string]$Folder
+    )
+    [xml]$dialogXaml = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Gesamtbericht" Width="460" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI" Background="White">
+    <StackPanel Margin="20">
+        <TextBlock x:Name="TextInfo" TextWrapping="Wrap" Margin="0,0,0,14" />
+        <TextBlock Text="In welchem Format sollen die Berichte gespeichert werden?" FontWeight="SemiBold" Margin="0,0,0,8" />
+        <RadioButton x:Name="RadioCsv" Content="CSV" Margin="0,0,0,6" />
+        <RadioButton x:Name="RadioHtml" Content="HTML" Margin="0,0,0,6" />
+        <RadioButton x:Name="RadioBoth" Content="CSV und HTML" IsChecked="True" Margin="0,0,0,18" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button x:Name="ButtonStart" Content="Starten" Width="100" Height="30" Margin="0,0,8,0" IsDefault="True" />
+            <Button Content="Abbrechen" Width="100" Height="30" IsCancel="True" />
+        </StackPanel>
+    </StackPanel>
+</Window>
+'@
+    $dialog = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $dialogXaml))
+    $dialog.Owner = $Global:Window
+    $dialog.FindName('TextInfo').Text = "$ReportCount Bereiche werden nacheinander ausgewertet und einzeln gespeichert unter:`n$Folder`n`nIn großen Umgebungen kann das länger dauern. Der Lauf lässt sich zwischen zwei Bereichen abbrechen."
+    $dialog.FindName('ButtonStart').Tag = $dialog
+    $dialog.FindName('ButtonStart').Add_Click({ param($s, $e) $s.Tag.DialogResult = $true })
+    if ($dialog.ShowDialog() -ne $true) { return @() }
+    if ($dialog.FindName('RadioCsv').IsChecked) { return @('CSV') }
+    if ($dialog.FindName('RadioHtml').IsChecked) { return @('HTML') }
+    return @('CSV', 'HTML')
+}
+
+# Alle Berichte der Seitenleiste in Anzeigereihenfolge. Neue Buttons sind dadurch automatisch Teil des Gesamtberichts.
+function Get-ADFullReportItem {
+    foreach ($category in $Global:ReportSidebarPanel.Children) {
+        if ($category -isnot [System.Windows.Controls.Expander]) { continue }
+        foreach ($button in $category.Content.Children) {
+            if ($button -is [System.Windows.Controls.Button] -and $button.Name -like 'ButtonQuick*') {
+                [PSCustomObject]@{
+                    Category = ([string]$category.Header -replace '^[^\p{L}]+', '')
+                    Area = [string]$button.Content
+                    Button = $button
+                }
+            }
+        }
+    }
+}
+
+# Führt die Berichte aus und legt je Bereich eine Datei ab. Fehler in einem Bereich beenden den Lauf nicht.
+# RunReport startet einen Bericht und gibt dessen Zeilen zurück, BeforeReport aktualisiert die Anzeige.
+function Invoke-ADFullReport {
+    param(
+        [Parameter(Mandatory=$true)][object[]]$Items,
+        [Parameter(Mandatory=$true)][string]$Folder,
+        [Parameter(Mandatory=$true)][string[]]$Formats,
+        [Parameter(Mandatory=$true)][scriptblock]$RunReport,
+        [scriptblock]$BeforeReport = {}
+    )
+    $overview = New-Object System.Collections.Generic.List[object]
+    $number = 0
+    foreach ($item in $Items) {
+        $number++
+        & $BeforeReport $number $Items.Count $item | Out-Null
+        $entry = [PSCustomObject][ordered]@{
+            Nr = $number; Kategorie = $item.Category; Bereich = $item.Area; Status = 'Abgebrochen'
+            Anzahl = 0; CSV = '-'; HTML = '-'; DauerSekunden = 0; Hinweis = ''
+        }
+        $overview.Add($entry)
+        if ($script:FullReportCancel) { continue }
+
+        $script:FullReportErrors = New-Object System.Collections.Generic.List[string]
+        $watch = [System.Diagnostics.Stopwatch]::StartNew()
+        try {
+            $rows = @(& $RunReport $item | Where-Object { $null -ne $_ })
+            $entry.Anzahl = $rows.Count
+            if ($rows.Count -gt 0) {
+                if ($Formats -contains 'CSV') {
+                    $name = Get-ExportFileName -Area $item.Area -Extension 'csv'
+                    Export-ADReportCsv -Rows $rows -Path (Join-Path $Folder $name)
+                    $entry.CSV = $name
+                }
+                if ($Formats -contains 'HTML') {
+                    $name = Get-ExportFileName -Area $item.Area -Extension 'html'
+                    Export-ADReportHtml -Rows $rows -Path (Join-Path $Folder $name) -Area $item.Area
+                    $entry.HTML = $name
+                }
+            }
+            $entry.Status = if ($script:FullReportErrors.Count -gt 0) { 'Fehler' } elseif ($rows.Count -eq 0) { 'Keine Daten' } else { 'OK' }
+        } catch {
+            $entry.Status = 'Fehler'
+            $script:FullReportErrors.Add($_.Exception.Message)
+        }
+        $entry.Hinweis = @($script:FullReportErrors | Select-Object -Unique) -join ' | '
+        $entry.DauerSekunden = [math]::Round($watch.Elapsed.TotalSeconds, 1)
+    }
+
+    if ($Formats -contains 'CSV') { Export-ADReportCsv -Rows $overview -Path (Join-Path $Folder (Get-ExportFileName -Area '00_Uebersicht' -Extension 'csv')) }
+    if ($Formats -contains 'HTML') { Export-ADReportHtml -Rows $overview -Path (Join-Path $Folder (Get-ExportFileName -Area '00_Uebersicht' -Extension 'html')) -Area 'Gesamtbericht (Übersicht)' -LinkFiles }
+    return $overview.ToArray()
+}
+
+# Button "Gesamtbericht": Ordner und Format abfragen, dann alle Bereiche abarbeiten. Während des Laufs bricht der Button ab.
+function Start-ADFullReport {
+    if ($script:FullReportRunning) {
+        $script:FullReportCancel = $true
+        $Global:ButtonFullReport.Content = 'Wird abgebrochen...'
+        return
+    }
+
+    $folderDialog = New-Object System.Windows.Forms.FolderBrowserDialog
+    $folderDialog.Description = "Ordner für den Gesamtbericht auswählen. Darin wird ein Unterordner mit Zeitstempel angelegt."
+    $folderDialog.ShowNewFolderButton = $true
+    if ($folderDialog.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { return }
+
+    $items = @(Get-ADFullReportItem)
+    $target = Join-Path $folderDialog.SelectedPath (Get-ExportFileName -Area 'Gesamtbericht')
+    $formats = @(Show-FullReportFormatDialog -ReportCount $items.Count -Folder $target)
+    if ($formats.Count -eq 0) { return }
+
+    $lockedControls = @($Global:ReportSidebar, $Global:ButtonQueryAD, $Global:ButtonExportCSV, $Global:ButtonExportHTML, $Global:ButtonRefresh, $Global:ButtonCopy, $Global:MainTabControl) | Where-Object { $null -ne $_ }
+    $script:FullReportCancel = $false
+    $script:FullReportRunning = $true
+    try {
+        New-Item -Path $target -ItemType Directory -ErrorAction Stop | Out-Null
+        foreach ($control in $lockedControls) { $control.IsEnabled = $false }
+
+        $overview = @(Invoke-ADFullReport -Items $items -Folder $target -Formats $formats -BeforeReport {
+            param($Number, $Total, $Item)
+            if (-not $script:FullReportCancel) {
+                $Global:ButtonFullReport.Content = "Abbrechen ($Number/$Total)"
+                $Global:TextBlockStatus.Text = "Gesamtbericht $Number von ${Total}: $($Item.Area)"
+                # Oberfläche zeichnen und Klick auf "Abbrechen" verarbeiten
+                $Global:Window.Dispatcher.Invoke([action]{}, [System.Windows.Threading.DispatcherPriority]::Background)
+            }
+        } -RunReport {
+            param($Item)
+            $Global:DataGridResults.ItemsSource = $null
+            $Item.Button.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
+            $Global:DataGridResults.ItemsSource
+        })
+
+        # Übersicht anzeigen
+        Update-ADReportResults -Results $overview
+        $script:ExportArea = 'Gesamtbericht'
+        $script:ExportAreaSource = $Global:DataGridResults.ItemsSource
+        $counts = @{}
+        foreach ($group in ($overview | Group-Object Status)) { $counts[$group.Name] = $group.Count }
+        $summary = "Gesamtbericht $(if ($script:FullReportCancel) { 'abgebrochen' } else { 'abgeschlossen' }): $([int]$counts['OK']) mit Daten, $([int]$counts['Keine Daten']) ohne Daten, $([int]$counts['Fehler']) mit Fehlern"
+        if ($counts['Abgebrochen']) { $summary += ", $($counts['Abgebrochen']) nicht ausgeführt" }
+        $Global:TextBlockStatus.Text = "$summary. Ordner: $target"
+        [System.Windows.Forms.MessageBox]::Show("$summary.`n`nOrdner:`n$target", "Gesamtbericht", "OK", "Information") | Out-Null
+    } catch {
+        Write-ADReportLog -Message "Fehler beim Gesamtbericht: $($_.Exception.Message)" -Type Error
+        [System.Windows.Forms.MessageBox]::Show("Der Gesamtbericht konnte nicht erstellt werden: $($_.Exception.Message)", "Gesamtbericht", "OK", "Error") | Out-Null
+    } finally {
+        $script:FullReportRunning = $false
+        $script:FullReportCancel = $false
+        foreach ($control in $lockedControls) { $control.IsEnabled = $true }
+        $Global:ButtonFullReport.Content = 'Gesamtbericht'
+    }
+}
+
 # --- Globale Variablen für UI Elemente --- 
 Function Initialize-ADReportForm {
     param($XAMLContent)
@@ -16743,6 +16787,9 @@ Function Initialize-ADReportForm {
     $Global:GroupCountText = $Window.FindName("GroupCountText")
     $Global:ButtonExportCSV = $Window.FindName("ButtonExportCSV")
     $Global:ButtonExportHTML = $Window.FindName("ButtonExportHTML")
+    $Global:ButtonFullReport = $Window.FindName("ButtonFullReport")
+    $Global:ReportSidebar = $Window.FindName("ReportSidebar")
+    $Global:ReportSidebarPanel = $Window.FindName("ReportSidebarPanel")
     $Global:ButtonRefresh = $Window.FindName("ButtonRefresh")
     $Global:ButtonCopy = $Window.FindName("ButtonCopy")
 
@@ -17306,7 +17353,7 @@ Function Initialize-ADReportForm {
                     $ReportCollection = @($ReportData)
                     
                     # Direkte Zuweisung an DataGrid
-                    $Global:DataGridResults.ItemsSource = $ReportCollection
+                    Update-ADReportResults -Results $ReportCollection
                     
                     # Zähle die Anzahl der Ergebnisse
                     $Count = $ReportCollection.Count
@@ -17349,21 +17396,21 @@ Function Initialize-ADReportForm {
                             } else {
                                 # RadioButton "Mitgliedschaften" is NOT checked. Display user data as usual.
                                 Write-ADReportLog -Message "RadioButton 'Mitgliedschaften' ist nicht aktiv. Zeige Benutzerdaten für $userSamAccountName." -Type Info
-                                $Global:DataGridResults.ItemsSource = $ReportCollection
+                                Update-ADReportResults -Results $ReportCollection
                                 $Global:TextBlockStatus.Text = "Benutzer $userSamAccountName gefunden. Mitgliedschaften nicht abgefragt."
                                 Update-ResultCounters -Results $ReportCollection
                             }
                         } else {
                             # RadioButton "Mitgliedschaften" is NOT checked. Display user data as usual.
                             Write-ADReportLog -Message "RadioButton 'Mitgliedschaften' ist nicht aktiv. Zeige Benutzerdaten für $userSamAccountName." -Type Info
-                            $Global:DataGridResults.ItemsSource = $ReportCollection
+                            Update-ADReportResults -Results $ReportCollection
                             $Global:TextBlockStatus.Text = "Benutzer $userSamAccountName gefunden. Mitgliedschaften nicht abgefragt."
                             Update-ResultCounters -Results $ReportCollection
                         }
                     } else {
                         # This is the original 'else' for cases other than single user search.
                         # It should remain as is, displaying the $ReportCollection.
-                        $Global:DataGridResults.ItemsSource = $ReportCollection
+                        Update-ADReportResults -Results $ReportCollection
                         Update-ResultCounters -Results $ReportCollection
                     }
                 } catch {
@@ -17466,14 +17513,19 @@ Function Initialize-ADReportForm {
                         # Hole detaillierte Informationen für jeden gesperrten Benutzer
                         $DetailedLockedAccounts = [System.Collections.Generic.List[object]]::new()
                         foreach ($account in $LockedOutAccounts) {
-                            $userDetails = Get-ADUser -Identity $account.SamAccountName -Properties $QuickReportAttributes -ErrorAction SilentlyContinue
+                            $userDetails = $null
+                            try {
+                                $userDetails = Get-ADUser -Identity $account.DistinguishedName -Properties $QuickReportAttributes -ErrorAction Stop
+                            } catch {
+                                Write-ADReportLog -Message "Gesperrtes Konto '$($account.SamAccountName)' nicht lesbar: $($_.Exception.Message)" -Type Warning
+                            }
                             if ($userDetails) {
                                 $DetailedLockedAccounts.AddRange(@($userDetails))
                             }
                         }
                         
                         if ($DetailedLockedAccounts.Count -gt 0) {
-                            Update-ADReportResults -Results $DetailedLockedAccounts -StatusMessage "Locked out users loaded."
+                            Update-ADReportResults -Results @($DetailedLockedAccounts | Select-Object ($QuickReportAttributes + 'ObjectClass' | Select-Object -Unique)) -StatusMessage "Locked out users loaded."
                             $Global:TextBlockStatus.Text = "Locked out users loaded. $($DetailedLockedAccounts.Count) record(s) found."
                             Write-ADReportLog -Message "Locked out users loaded. $($DetailedLockedAccounts.Count) result(s) found." -Type Info
                         } else {
@@ -17540,7 +17592,7 @@ Function Initialize-ADReportForm {
                         })
                         
                         if ($InactiveUsers -and $InactiveUsers.Count -gt 0) {
-                            Update-ADReportResults -Results $InactiveUsers -StatusMessage "Inactive users loaded."
+                            Update-ADReportResults -Results @($InactiveUsers | Select-Object ($QuickReportAttributes + 'ObjectClass' | Select-Object -Unique)) -StatusMessage "Inactive users loaded."
                             $Global:TextBlockStatus.Text = "Inactive users loaded. $($InactiveUsers.Count) record(s) found."
                             Write-ADReportLog -Message "Inactive users loaded. $($InactiveUsers.Count) result(s) found." -Type Info
                         } else {
@@ -17573,7 +17625,14 @@ Function Initialize-ADReportForm {
                     # Mitglieder der privilegierten Gruppen über SIDs ermitteln, auch über verschachtelte Gruppen
                     $AdminUsers = [System.Collections.Generic.List[object]]::new()
                     foreach ($entry in @((Get-EasyADPrivilegedMembers).Values | Where-Object { $_.Object.ObjectClass -eq 'user' })) {
-                        $adminUser = Get-ADUser -Identity $entry.Object.objectSid.Value -Properties DisplayName, LastLogonDate -ErrorAction Stop
+                        $adminUser = $null
+                        try {
+                            $adminUser = Get-ADUser -Identity ([string]$entry.Object.objectSid) -Properties DisplayName, LastLogonDate -ErrorAction Stop
+                        } catch {
+                            # z.B. Mitglied einer anderen Domäne - den restlichen Report nicht abbrechen
+                            Write-ADReportLog -Message "Admin-Konto '$($entry.Object.Name)' nicht lesbar: $($_.Exception.Message)" -Type Warning
+                            continue
+                        }
                         $AdminUsers.Add([PSCustomObject]@{
                             DisplayName = $adminUser.DisplayName
                             SamAccountName = $adminUser.SamAccountName
@@ -17586,7 +17645,7 @@ Function Initialize-ADReportForm {
                     if ($AdminUsers.Count -gt 0) {
                         $Global:DataGridResults.ItemsSource = $null
                         $Global:DataGridResults.Columns.Clear()
-                        $Global:DataGridResults.ItemsSource = $AdminUsers
+                        Update-ADReportResults -Results $AdminUsers
                         Write-ADReportLog -Message "Administrators loaded. $($AdminUsers.Count) result(s) found." -Type Info
                         Update-ResultCounters -Results $AdminUsers
                     } else {
@@ -17659,19 +17718,19 @@ Function Initialize-ADReportForm {
                     $QuickReportAttributes = @("DisplayName", "SamAccountName", "PasswordLastSet", "Enabled", "PasswordNeverExpires", "AccountExpirationDate")
                     Select-AttributesInListBoxes -Attributes $QuickReportAttributes
 
-                    # Hole die Domain Password Policy
-                    $DomainPasswordPolicy = Get-ADDefaultDomainPasswordPolicy
-                    $MaxPasswordAge = $DomainPasswordPolicy.MaxPasswordAge.Days
-                    
-                    # Lade aktivierte Benutzer deren Passwort ablaufen kann
-                    $AllActiveUsers = Get-ADUser -Filter "PasswordNeverExpires -eq `$false -and Enabled -eq `$true" -Properties $QuickReportAttributes -ErrorAction SilentlyContinue
+                    # msDS-UserPasswordExpiryTimeComputed berücksichtigt Domänenrichtlinie und PSOs (0 bzw. MaxValue = kein Ablauf)
+                    $AllActiveUsers = Get-ADUser -Filter "PasswordNeverExpires -eq `$false -and Enabled -eq `$true" -Properties ($QuickReportAttributes + 'msDS-UserPasswordExpiryTimeComputed') -ErrorAction Stop
                     
                     if ($AllActiveUsers) {
-                        $ExpiryThreshold = (Get-Date).AddDays(-($MaxPasswordAge - 7))
-                        $UsersPasswordExpiring = @($AllActiveUsers | Where-Object { 
-                            $_.PasswordLastSet -and $_.PasswordLastSet -lt $ExpiryThreshold 
+                        $Now = Get-Date
+                        $UsersPasswordExpiring = @(foreach ($user in $AllActiveUsers) {
+                            $expiryValue = [int64]$user.'msDS-UserPasswordExpiryTimeComputed'
+                            if ($expiryValue -le 0 -or $expiryValue -eq [int64]::MaxValue) { continue }
+                            $expiryDate = [DateTime]::FromFileTime($expiryValue)
+                            if ($expiryDate -lt $Now -or $expiryDate -gt $Now.AddDays(7)) { continue }
+                            $user | Select-Object ($QuickReportAttributes + 'ObjectClass' + @{ Name = 'PasswordExpires'; Expression = { $expiryDate } } + @{ Name = 'DaysLeft'; Expression = { [math]::Floor(($expiryDate - $Now).TotalDays) } })
                         })
-                        
+                        $UsersPasswordExpiring = @($UsersPasswordExpiring | Sort-Object PasswordExpires)
                         if ($UsersPasswordExpiring -and $UsersPasswordExpiring.Count -gt 0) {
                             Update-ADReportResults -Results $UsersPasswordExpiring -StatusMessage "Users with password expiring soon loaded."
                             $Global:TextBlockStatus.Text = "Users with password expiring soon loaded. $($UsersPasswordExpiring.Count) record(s) found."
@@ -17788,7 +17847,7 @@ Function Initialize-ADReportForm {
                         })
                         
                         if ($InactiveComputers -and $InactiveComputers.Count -gt 0) {
-                            Update-ADReportResults -Results $InactiveComputers -StatusMessage "Inactive computers loaded."
+                            Update-ADReportResults -Results @($InactiveComputers | Select-Object ($QuickReportAttributes + 'ObjectClass' | Select-Object -Unique)) -StatusMessage "Inactive computers loaded."
                             $Global:TextBlockStatus.Text = "Inactive computers loaded. $($InactiveComputers.Count) record(s) found."
                             Write-ADReportLog -Message "Inactive computers loaded. $($InactiveComputers.Count) result(s) found." -Type Info
                         } else {
@@ -17886,7 +17945,7 @@ Function Initialize-ADReportForm {
                         })
                         
                         if ($ModifiedUsers -and $ModifiedUsers.Count -gt 0) {
-                            Update-ADReportResults -Results $ModifiedUsers -StatusMessage "Recently modified users loaded."
+                            Update-ADReportResults -Results @($ModifiedUsers | Select-Object ($QuickReportAttributes + 'ObjectClass' | Select-Object -Unique)) -StatusMessage "Recently modified users loaded."
                             $Global:TextBlockStatus.Text = "Recently modified users loaded. $($ModifiedUsers.Count) record(s) found."
                             Write-ADReportLog -Message "Recently modified users loaded. $($ModifiedUsers.Count) result(s) found." -Type Info
                         } else {
@@ -17928,7 +17987,7 @@ Function Initialize-ADReportForm {
                         $UsersWithoutManager = @($AllEnabledUsers | Where-Object { [string]::IsNullOrWhiteSpace($_.manager) })
                         
                         if ($UsersWithoutManager.Count -gt 0) {
-                            Update-ADReportResults -Results $UsersWithoutManager -StatusMessage "Users without manager loaded."
+                            Update-ADReportResults -Results @($UsersWithoutManager | Select-Object ($QuickReportAttributes + 'ObjectClass' | Select-Object -Unique)) -StatusMessage "Users without manager loaded."
                             $Global:TextBlockStatus.Text = "Users without manager loaded. $($UsersWithoutManager.Count) record(s) found."
                             Write-ADReportLog -Message "Users without manager loaded. $($UsersWithoutManager.Count) result(s) found." -Type Info
                         } else {
@@ -17988,7 +18047,7 @@ Function Initialize-ADReportForm {
                     }
                     
                     if ($UsersWithMissingAttributes.Count -gt 0) {
-                        $Global:DataGridResults.ItemsSource = $UsersWithMissingAttributes | Sort-Object MissingCount -Descending
+                        Update-ADReportResults -Results @($UsersWithMissingAttributes | Sort-Object MissingCount -Descending)
                         Write-ADReportLog -Message "Users missing required attributes loaded. $($UsersWithMissingAttributes.Count) result(s) found." -Type Info
                         Update-ResultCounters -Results $UsersWithMissingAttributes
                         $Global:TextBlockStatus.Text = "Users missing required attributes loaded. $($UsersWithMissingAttributes.Count) record(s) found."
@@ -18059,7 +18118,7 @@ Function Initialize-ADReportForm {
                     }
                     
                     if ($DuplicateUsers.Count -gt 0) {
-                        $Global:DataGridResults.ItemsSource = $DuplicateUsers | Sort-Object SamAccountName
+                        Update-ADReportResults -Results @($DuplicateUsers | Sort-Object SamAccountName)
                         Write-ADReportLog -Message "Users with duplicate logon names loaded. $($DuplicateUsers.Count) result(s) found." -Type Info
                         Update-ResultCounters -Results $DuplicateUsers
                         $Global:TextBlockStatus.Text = "Users with duplicate logon names loaded. $($DuplicateUsers.Count) record(s) found."
@@ -18213,7 +18272,7 @@ Function Initialize-ADReportForm {
                 try {
                     $WeakPasswordUsers = @(Get-WeakPasswordPolicyUsers)
                     if ($WeakPasswordUsers -and $WeakPasswordUsers.Count -gt 0) {
-                        $Global:DataGridResults.ItemsSource = $WeakPasswordUsers
+                        Update-ADReportResults -Results $WeakPasswordUsers
                         Write-ADReportLog -Message "Users with weak password policies loaded. $($WeakPasswordUsers.Count) result(s) found." -Type Info
                         Update-ResultCounters -Results $WeakPasswordUsers
                     } else {
@@ -18232,7 +18291,7 @@ Function Initialize-ADReportForm {
                 try {
                     $RiskyMemberships = @(Get-RiskyGroupMemberships)
                     if ($RiskyMemberships -and $RiskyMemberships.Count -gt 0) {
-                        $Global:DataGridResults.ItemsSource = $RiskyMemberships
+                        Update-ADReportResults -Results $RiskyMemberships
                         Write-ADReportLog -Message "Risky group memberships loaded. $($RiskyMemberships.Count) result(s) found." -Type Info
                         Update-ResultCounters -Results $RiskyMemberships
                     } else {
@@ -18251,7 +18310,7 @@ Function Initialize-ADReportForm {
                 try {
                     $PrivilegedAccounts = @(Get-PrivilegedAccounts)
                     if ($PrivilegedAccounts -and $PrivilegedAccounts.Count -gt 0) {
-                        $Global:DataGridResults.ItemsSource = $PrivilegedAccounts
+                        Update-ADReportResults -Results $PrivilegedAccounts
                         Write-ADReportLog -Message "Privileged accounts loaded. $($PrivilegedAccounts.Count) result(s) found." -Type Info
                         Update-ResultCounters -Results $PrivilegedAccounts
                     } else {
@@ -18270,7 +18329,7 @@ Function Initialize-ADReportForm {
                 try {
                     $OUHierarchy = @(Get-ADOUHierarchyReport)
                     if ($OUHierarchy -and $OUHierarchy.Count -gt 0) {
-                        $Global:DataGridResults.ItemsSource = $OUHierarchy
+                        Update-ADReportResults -Results $OUHierarchy
                         Write-ADReportLog -Message "OU hierarchy loaded. $($OUHierarchy.Count) result(s) found." -Type Info
                         Update-ResultCounters -Results $OUHierarchy
                     } else {
@@ -18289,7 +18348,7 @@ Function Initialize-ADReportForm {
                 try {
                     $SitesSubnets = @(Get-ADSitesAndSubnetsReport)
                     if ($SitesSubnets -and $SitesSubnets.Count -gt 0) {
-                        $Global:DataGridResults.ItemsSource = $SitesSubnets
+                        Update-ADReportResults -Results $SitesSubnets
                         Write-ADReportLog -Message "AD sites and subnets loaded. $($SitesSubnets.Count) result(s) found." -Type Info
                         Update-ResultCounters -Results $SitesSubnets
                         $Global:TextBlockStatus.Text = "AD sites and subnets loaded. $($SitesSubnets.Count) result(s) found."
@@ -18312,7 +18371,7 @@ Function Initialize-ADReportForm {
         try {
             $FSMORoles = @(Get-FSMORoles)
             if ($FSMORoles -and $FSMORoles.Count -gt 0) {
-                $Global:DataGridResults.ItemsSource = $FSMORoles
+                Update-ADReportResults -Results $FSMORoles
                 Write-ADReportLog -Message "FSMO role holders loaded. $($FSMORoles.Count) result(s) found." -Type Info
                 Update-ResultCounters -Results $FSMORoles
             } else {
@@ -18331,7 +18390,7 @@ Function Initialize-ADReportForm {
         try {
             $DomainControllers = @(Get-DomainControllerStatus)
             if ($DomainControllers -and $DomainControllers.Count -gt 0) {
-                $Global:DataGridResults.ItemsSource = $DomainControllers
+                Update-ADReportResults -Results $DomainControllers
                 Write-ADReportLog -Message "Domain controller status loaded. $($DomainControllers.Count) result(s) found." -Type Info
                 Update-ResultCounters -Results $DomainControllers
             } else {
@@ -18350,7 +18409,7 @@ Function Initialize-ADReportForm {
         try {
             $ReplicationStatus = @(Get-ReplicationStatus)
             if ($ReplicationStatus -and $ReplicationStatus.Count -gt 0) {
-                $Global:DataGridResults.ItemsSource = $ReplicationStatus
+                Update-ADReportResults -Results $ReplicationStatus
                 Write-ADReportLog -Message "AD replication status loaded. $($ReplicationStatus.Count) result(s) found." -Type Info
                 Update-ResultCounters -Results $ReplicationStatus
             } else {
@@ -18373,7 +18432,7 @@ Function Initialize-ADReportForm {
         try {
             $DeptStats = @(Get-DepartmentStatistics)
             if ($DeptStats -and $DeptStats.Count -gt 0) {
-                $Global:DataGridResults.ItemsSource = $DeptStats
+                Update-ADReportResults -Results $DeptStats
                 Write-ADReportLog -Message "Department statistics loaded. $($DeptStats.Count) department(s) analyzed." -Type Info
                 Update-ResultCounters -Results $DeptStats
                 $Global:TextBlockStatus.Text = "Department statistics loaded. $($DeptStats.Count) department(s) analyzed."
@@ -18397,7 +18456,7 @@ Function Initialize-ADReportForm {
         try {
             $DeptSecurity = @(Get-DepartmentSecurityRisks)
             if ($DeptSecurity -and $DeptSecurity.Count -gt 0) {
-                $Global:DataGridResults.ItemsSource = $DeptSecurity
+                Update-ADReportResults -Results $DeptSecurity
                 Write-ADReportLog -Message "Department security analysis loaded. $($DeptSecurity.Count) department(s) analyzed." -Type Info
                 Update-ResultCounters -Results $DeptSecurity
                 $Global:TextBlockStatus.Text = "Department security analysis loaded. $($DeptSecurity.Count) department(s) analyzed."
@@ -18422,7 +18481,7 @@ Function Initialize-ADReportForm {
         try {
             $Kerberoastable = @(Get-KerberoastableAccounts)
             if ($Kerberoastable -and $Kerberoastable.Count -gt 0) {
-                $Global:DataGridResults.ItemsSource = $Kerberoastable
+                Update-ADReportResults -Results $Kerberoastable
                 Write-ADReportLog -Message "Kerberoastable accounts loaded. $($Kerberoastable.Count) account(s) found." -Type Info
                 Update-ResultCounters -Results $Kerberoastable
                 $Global:TextBlockStatus.Text = "Kerberoastable accounts loaded. $($Kerberoastable.Count) account(s) with SPNs found."
@@ -18446,7 +18505,7 @@ Function Initialize-ADReportForm {
         try {
             $ASREPRoastable = @(Get-ASREPRoastableAccounts)
             if ($ASREPRoastable -and $ASREPRoastable.Count -gt 0) {
-                $Global:DataGridResults.ItemsSource = $ASREPRoastable
+                Update-ADReportResults -Results $ASREPRoastable
                 Write-ADReportLog -Message "ASREPRoastable accounts loaded. $($ASREPRoastable.Count) account(s) found." -Type Info
                 Update-ResultCounters -Results $ASREPRoastable
             } else {
@@ -18468,7 +18527,7 @@ Function Initialize-ADReportForm {
         try {
             $DCSyncRights = @(Get-DCSyncRights)
             if ($DCSyncRights -and $DCSyncRights.Count -gt 0) {
-                $Global:DataGridResults.ItemsSource = $DCSyncRights
+                Update-ADReportResults -Results $DCSyncRights
                 Write-ADReportLog -Message "DCSync rights analysis loaded. $($DCSyncRights.Count) identities with DCSync found." -Type Info
                 Update-ResultCounters -Results $DCSyncRights
             } else {
@@ -18493,7 +18552,7 @@ Function Initialize-ADReportForm {
         try {
             $SchemaAdmins = @(Get-SchemaAdminPaths)
             if ($SchemaAdmins -and $SchemaAdmins.Count -gt 0) {
-                $Global:DataGridResults.ItemsSource = $SchemaAdmins
+                Update-ADReportResults -Results $SchemaAdmins
                 Write-ADReportLog -Message "Schema Admin paths loaded. $($SchemaAdmins.Count) path(s) found." -Type Info
                 Update-ResultCounters -Results $SchemaAdmins
             } else {
@@ -18520,7 +18579,7 @@ Function Initialize-ADReportForm {
         try {
             $CertAnalysis = @(Get-CertificateSecurityAnalysis)
             if ($CertAnalysis -and $CertAnalysis.Count -gt 0) {
-                $Global:DataGridResults.ItemsSource = $CertAnalysis
+                Update-ADReportResults -Results $CertAnalysis
                 Write-ADReportLog -Message "Certificate security analysis loaded. $($CertAnalysis.Count) finding(s)." -Type Info
                 Update-ResultCounters -Results $CertAnalysis
             } else {
@@ -18548,7 +18607,7 @@ Function Initialize-ADReportForm {
         try {
             $SYSVOLHealth = @(Get-SYSVOLHealthCheck)
             if ($SYSVOLHealth -and $SYSVOLHealth.Count -gt 0) {
-                $Global:DataGridResults.ItemsSource = $SYSVOLHealth
+                Update-ADReportResults -Results $SYSVOLHealth
                 Write-ADReportLog -Message "SYSVOL health check loaded. $($SYSVOLHealth.Count) DC(s) checked." -Type Info
                 Update-ResultCounters -Results $SYSVOLHealth
                 $Global:TextBlockStatus.Text = "SYSVOL health check loaded. $($SYSVOLHealth.Count) domain controller(s) checked."
@@ -18578,7 +18637,7 @@ Function Initialize-ADReportForm {
         try {
             $DNSHealth = @(Get-DNSHealthAnalysis)
             if ($DNSHealth -and $DNSHealth.Count -gt 0) {
-                $Global:DataGridResults.ItemsSource = $DNSHealth
+                Update-ADReportResults -Results $DNSHealth
                 Write-ADReportLog -Message "DNS health analysis loaded. $($DNSHealth.Count) item(s) analyzed." -Type Info
                 Update-ResultCounters -Results $DNSHealth
             } else {
@@ -18605,7 +18664,7 @@ Function Initialize-ADReportForm {
         try {
             $BackupStatus = @(Get-BackupReadinessStatus)
             if ($BackupStatus -and $BackupStatus.Count -gt 0) {
-                $Global:DataGridResults.ItemsSource = $BackupStatus
+                Update-ADReportResults -Results $BackupStatus
                 Write-ADReportLog -Message "Backup readiness status loaded. $($BackupStatus.Count) check(s) performed." -Type Info
                 Update-ResultCounters -Results $BackupStatus
             } else {
@@ -18633,7 +18692,7 @@ Function Initialize-ADReportForm {
                 try {
                     $SchemaAnalysis = @(Get-SchemaAnalysis)
                     if ($SchemaAnalysis -and $SchemaAnalysis.Count -gt 0) {
-                        $Global:DataGridResults.ItemsSource = $SchemaAnalysis
+                        Update-ADReportResults -Results $SchemaAnalysis
                         Write-ADReportLog -Message "Schema analysis loaded. $($SchemaAnalysis.Count) item(s) found." -Type Info
                         Update-ResultCounters -Results $SchemaAnalysis
                     } else {
@@ -18690,7 +18749,7 @@ Function Initialize-ADReportForm {
         try {
             $QuotasLimits = @(Get-QuotasAndLimits)
             if ($QuotasLimits -and $QuotasLimits.Count -gt 0) {
-                $Global:DataGridResults.ItemsSource = $QuotasLimits
+                Update-ADReportResults -Results $QuotasLimits
                 Write-ADReportLog -Message "Quotas and limits analysis loaded. $($QuotasLimits.Count) item(s) analyzed." -Type Info
                 Update-ResultCounters -Results $QuotasLimits
             } else {
@@ -18710,216 +18769,19 @@ Function Initialize-ADReportForm {
         Write-ADReportLog -Message "Fehler beim Initialisieren von ButtonQuickQuotasLimits: $($_.Exception.Message)" -Type Warning -Terminal
     }
 
-    $ButtonExportCSV.add_Click({
-        Write-ADReportLog -Message "Preparing CSV export..." -Type Info
-        if ($null -eq $Global:DataGridResults.ItemsSource -or $Global:DataGridResults.Items.Count -eq 0) {
-            Write-ADReportLog -Message "No data available for export." -Type Warning
-            [System.Windows.Forms.MessageBox]::Show("Es sind keine Daten zum Exportieren vorhanden.", "Hinweis", "OK", "Information") | Out-Null
-            return
-        }
+    $ButtonExportCSV.add_Click({ Invoke-ADReportExport -Format 'CSV' })
 
-        $SaveFileDialog = New-Object System.Windows.Forms.SaveFileDialog
-        $SaveFileDialog.Filter = "CSV (Comma delimited) (*.csv)|*.csv"
-        $SaveFileDialog.Title = "Save CSV file as"
-        $SaveFileDialog.FileName = Get-ExportFileName -Area $script:ExportArea -Extension 'csv'
-        $SaveFileDialog.InitialDirectory = [Environment]::GetFolderPath("MyDocuments")
+    $ButtonExportHTML.add_Click({ Invoke-ADReportExport -Format 'HTML' })
 
-        if ($SaveFileDialog.ShowDialog() -eq "OK") {
-            $FilePath = $SaveFileDialog.FileName
-            try {
-                # Schutz vor CSV-/Formel-Injection: Zeichenketten, die in Excel als Formel interpretiert würden, mit ' maskieren
-                # (Telefonnummern/negative Zahlen wie "+49 711 123" bzw. "-5" bleiben unverändert)
-                $CsvExportData = foreach ($row in $Global:DataGridResults.ItemsSource) {
-                    $safeRow = [ordered]@{}
-                    foreach ($prop in $row.PSObject.Properties) {
-                        $val = $prop.Value
-                        if ($val -is [string] -and ($val -match '^[=@\t\r]' -or ($val -match '^[+-]' -and $val -notmatch '^[+-][\d\s()./-]*$'))) {
-                            $val = "'" + $val
-                        }
-                        $safeRow[$prop.Name] = $val
-                    }
-                    [PSCustomObject]$safeRow
-                }
-                $CsvExportData | Export-Csv -Path $FilePath -NoTypeInformation -Encoding UTF8 -Delimiter ';'
-                $Global:TextBlockStatus.Text = "Daten erfolgreich nach $FilePath exportiert."
-                [System.Windows.Forms.MessageBox]::Show("Data successfully exported!", "CSV Export", "OK", "Information")
-            } catch {
-                $ErrorMessage = "Error in CSV export: $($_.Exception.Message)"
-                Write-ADReportLog -Message $ErrorMessage -Type Error
-                [System.Windows.Forms.MessageBox]::Show("Fehler beim Exportieren der Daten: $($_.Exception.Message)", "Export Fehler", "OK", "Error")
-            }
-        } else {
-            Write-ADReportLog -Message "CSV export canceled by user." -Type Info
-        }
-    })
+    # --- Gesamtbericht: alle Bereiche nacheinander exportieren ---
+    $ButtonFullReport.add_Click({ Start-ADFullReport })
 
-    $ButtonExportHTML.add_Click({
-        Write-ADReportLog -Message "Preparing HTML export..." -Type Info
-        if ($null -eq $Global:DataGridResults.ItemsSource -or $Global:DataGridResults.Items.Count -eq 0) {
-            $Global:TextBlockStatus.Text = "No data available for export."
-            [System.Windows.Forms.MessageBox]::Show("Es sind keine Daten zum Exportieren vorhanden.", "Hinweis", "OK", "Information")
-            return
-        }
-
-        $SaveFileDialog = New-Object System.Windows.Forms.SaveFileDialog
-        $SaveFileDialog.Filter = "HTML File (*.html;*.htm)|*.html;*.htm"
-        $SaveFileDialog.Title = "Save HTML file as"
-        $SaveFileDialog.FileName = Get-ExportFileName -Area $script:ExportArea -Extension 'html'
-        $SaveFileDialog.InitialDirectory = [Environment]::GetFolderPath("MyDocuments")
-
-        if ($SaveFileDialog.ShowDialog() -eq "OK") {
-            $FilePath = $SaveFileDialog.FileName
-            try {
-                # HTML Design optimiert für DIN A4 Querformat
-                $HtmlHead = @"
-<meta http-equiv='Content-Type' content='text/html; charset=utf-8' />
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Active Directory Report</title>
-<style>
-  @media print {
-    @page {
-      size: A4 landscape;
-      margin: 2cm;
-    }
-    body {
-      width: 29.7cm;
-      height: 21cm;
-      margin: 0 auto;
-    }
-  }
-  
-  :root {
-    --primary-color: #0078D4;
-    --border-color: #E1E1E1;
-  }
-  
-  body { 
-    font-family: 'Segoe UI', Arial, sans-serif;
-    margin: 0;
-    padding: 15px;
-    background: white;
-    color: #333;
-    line-height: 1.4;
-    font-size: 10pt;
-    max-width: 29.7cm;
-    min-height: 21cm;
-    margin: 0 auto;
-    box-sizing: border-box;
-  }
-  
-  .container {
-    width: 100%;
-    min-height: calc(21cm - 4cm); /* A4 height minus margins */
-    margin: 0 auto;
-    background: white;
-    display: flex;
-    flex-direction: column;
-  }
-  
-  table { 
-    border-collapse: collapse;
-    width: 100%;
-    margin: 15px 0;
-    page-break-inside: auto;
-  }
-  
-  tr { 
-    page-break-inside: avoid;
-    page-break-after: auto;
-  }
-  
-  th, td { 
-    padding: 6px 8px;
-    text-align: left;
-    border: 1px solid var(--border-color);
-    font-size: 9pt;
-    word-wrap: break-word;
-    max-width: 250px;
-  }
-  
-  th {
-    background-color: var(--primary-color);
-    color: white;
-    font-weight: 600;
-  }
-  
-  tr:nth-child(even) { 
-    background-color: #F8F9FA;
-  }
-  
-  h1 { 
-    text-align: center;
-    color: var(--primary-color);
-    font-size: 16pt;
-    margin: 10px 0 20px 0;
-    padding-bottom: 10px;
-    border-bottom: 2px solid var(--border-color);
-  }
-  
-  .timestamp {
-    text-align: right;
-    color: #666;
-    font-size: 8pt;
-    margin: 10px 0;
-  }
-
-  .footer {
-    text-align: center;
-    border-top: 1px solid var(--border-color);
-    padding-top: 10px;
-    margin-top: auto;
-    font-size: 8pt;
-    color: #666;
-    width: 100%;
-    position: relative;
-    bottom: 0;
-  }
-
-  @media print {
-    .container {
-      width: 100%;
-      max-width: none;
-    }
-    
-    table {
-      font-size: 9pt;
-    }
-    
-    th, td {
-      padding: 4px 6px;
-    }
-  }
-</style>
-"@
-                $DateTimeNow = Get-Date -Format "dd.MM.yyyy HH:mm:ss"
-                $ReportTitle = if ($script:ExportArea) { [System.Net.WebUtility]::HtmlEncode("Active Directory Report - $($script:ExportArea)") } else { "Active Directory Report" }
-                
-                $HtmlBody = @"
-<div class="container">
-    <h1>$ReportTitle</h1>
-    <div class="timestamp">Erstellt am $DateTimeNow mit ActiveDirectory_Audit</div>
-"@
-
-                $HtmlFooter = @"
-</div>
-<div class="footer">
-    <p>Copyright © $(Get-Date -Format "yyyy") |  Autor: Andreas Hepp | Webseite: <a href="https://www.phinit.de">www.phinit.de</a> / <a href="https://www.psscripts.de">www.psscripts.de</a></p>
-</div>
-"@
-
-                $Global:DataGridResults.ItemsSource | ConvertTo-Html -Head $HtmlHead -Body $HtmlBody | ForEach-Object {
-                    $_ -replace '</body>', "$HtmlFooter</body>"
-                } | Out-File -FilePath $FilePath -Encoding UTF8
-                
-                $Global:TextBlockStatus.Text = "Daten erfolgreich nach $FilePath exportiert."
-                [System.Windows.Forms.MessageBox]::Show("Data successfully exported!", "HTML Export", "OK", "Information")
-            } catch {
-                $ErrorMessage = "Error in HTML export: $($_.Exception.Message)"
-                Write-ADReportLog -Message $ErrorMessage -Type Error
-                [System.Windows.Forms.MessageBox]::Show("Fehler beim Exportieren der Daten: $($_.Exception.Message)", "Export Fehler", "OK", "Error")
-            }
-        } else {
-            Write-ADReportLog -Message "HTML export canceled by user." -Type Info
+    # Schließen während des Gesamtberichts bricht erst den Lauf ab
+    $Window.Add_Closing({
+        param($s, $e)
+        if ($script:FullReportRunning) {
+            $script:FullReportCancel = $true
+            $e.Cancel = $true
         }
     })
 
@@ -20673,6 +20535,8 @@ Function Initialize-ADReportForm {
             Show-QuickReport -Title "GPO Backup Status" -DataFunction { 
                 # Optional: GPO-Backup-Ordner wählen (Abbrechen = nur Änderungszeit/Version anzeigen)
                 $BackupPath = $null
+                # Der Gesamtbericht läuft ohne Rückfragen
+                if ($script:FullReportRunning) { return (Get-GPOBackupStatusReport -BackupPath $BackupPath) }
                 try {
                     Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
                     $FolderDialog = New-Object System.Windows.Forms.FolderBrowserDialog

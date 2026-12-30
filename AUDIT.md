@@ -153,6 +153,19 @@ Prüfung auf Sicherheit, Fehler, Lücken und Performance sowie auf fehlende und 
 
 **Prüfergebnis:** 0 Parserfehler, PSScriptAnalyzer ohne neue Fehler der Stufe „Error“. Die wichtigsten Korrekturen wurden mit simulierten Daten unter PowerShell 7 getestet. **Nicht geprüft:** Oberfläche unter Windows sowie Abfragen gegen eine echte Domäne und reale Server.
 
+## Fünfte Audit-Runde (30.12.2026)
+
+| Modul | Bereich | Befund | Status |
+|-------|---------|--------|--------|
+| ActiveDirectory_Audit | Fehlende Funktion | Alle Bereiche mussten einzeln geöffnet und exportiert werden | ✅ Gesamtbericht (0.7.3) |
+| ActiveDirectory_Audit | Sicherheit | Password Spray, NTLM, Privileged Operation und Trust Errors nur auf einem Domänencontroller ausgewertet | ✅ Behoben (0.7.3) |
+| ActiveDirectory_Audit | Sicherheit | Sensible Einzelrechte, SID-History und erweiterte Schemarechte unvollständig erkannt | ✅ Behoben (0.7.3) |
+| ActiveDirectory_Audit | Funktionen | DNS „Healthy“ ohne Prüfung; Replikation, Schema, Kerberos-Laufzeiten und Dienstkonten falsch bewertet | ✅ Behoben (0.7.3) |
+| ActiveDirectory_Audit | Stabilität | Abbruch bei Gruppen über 5000 Mitgliedern sowie bei nicht lesbaren Konten und GPOs | ✅ Behoben (0.7.3) |
+| ActiveDirectory_Audit | Performance | Einzelabfragen je Objekt in mehreren Sicherheitsreports | ✅ Behoben (0.7.3) |
+
+**Prüfergebnis:** 0 Parserfehler, PSScriptAnalyzer ohne Fehler der Stufe „Error“. Die wichtigsten Korrekturen und der Ablauf des Gesamtberichts wurden mit simulierten Daten unter PowerShell 7 getestet. **Nicht geprüft:** Oberfläche unter Windows sowie Abfragen gegen eine echte Domäne.
+
 ---
 
 ## Empfehlungen
