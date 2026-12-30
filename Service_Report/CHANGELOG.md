@@ -10,6 +10,13 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
+## [0.0.5] - 2026-12-30
+
+Pull Request: [#10](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/10)
+
+### 🔧 Geändert
+- **HTML-Berichte:** neues, in allen Tools einheitliches Layout, linksbündig über die volle Fensterbreite statt zentriert. Kopfbereich mit den Eckdaten; Spaltenköpfe bleiben beim Scrollen sichtbar, das Risiko ist farbig markiert.
+
 ## [0.0.4] - 2026-12-30
 
 Pull Request: [#8](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/8)
@@ -62,5 +69,5 @@ Pull Request: [#5](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reportin
 
 ---
 
-**Aktuelle Version:** 0.0.4  
+**Aktuelle Version:** 0.0.5  
 **Autor:** PhinIT

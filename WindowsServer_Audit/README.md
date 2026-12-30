@@ -1,6 +1,6 @@
 # WindowsServer_Audit – WindowsServer_Audit (Windows Server Audit)
 
-![Version](https://img.shields.io/badge/Version-0.6.0-blue)
+![Version](https://img.shields.io/badge/Version-0.6.1-blue)
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1+-green)
 ![OS](https://img.shields.io/badge/OS-Windows%20Server-blue)
 
@@ -8,7 +8,7 @@
 >
 > Die Version steht nicht im Dateinamen, sondern im Skript-Header, im Fenstertitel und in der [CHANGELOG.md](CHANGELOG.md).
 >
-> **Aktuelle Version:** 0.6.0 – 30.12.2026
+> **Aktuelle Version:** 0.6.1 – 30.12.2026
 
 ## 🚀 WindowsServer_Audit - Windows Server Audit
 

@@ -1,4 +1,4 @@
-﻿# Connections_Audit.ps1 - Version 0.1.1 (Versionshistorie: siehe CHANGELOG.md)
+﻿# Connections_Audit.ps1 - Version 0.1.2 (Versionshistorie: siehe CHANGELOG.md)
 # Advanced Network Connections Monitor with WPF GUI - Admin Edition
 # Filter-Presets (presets.json) | Lazy Loading + Recording + Color-Coded Categories
 # Performance: 80-90% schneller beim Start durch Lazy Loading
@@ -6,7 +6,7 @@
 
 # Name, Version und Stand zentral – werden in Fenstertitel, Kopf-/Fußzeile, Info-Dialog, Log und HTML-Reports verwendet
 $script:AppName    = 'Connections_Audit'
-$script:AppVersion = '0.1.1'
+$script:AppVersion = '0.1.2'
 $script:AppDate    = '30.12.2026'
 
 # ===== Optional Logging System =====
@@ -1288,6 +1288,124 @@ function Stop-ConnectionRecording {
     }
 }
 
+# Gestaltung der HTML-Berichte: linksbündig über die volle Breite, breite Tabellen wachsen nach rechts (in allen Tools gleich)
+$script:ReportCss = @'
+  * { box-sizing: border-box; }
+
+  body {
+    width: max-content;
+    min-width: 100%;
+    margin: 0;
+    background: #F3F5F8;
+    color: #1F2933;
+    font-family: 'Segoe UI', Arial, sans-serif;
+    font-size: 10pt;
+    line-height: 1.45;
+    text-align: left;
+  }
+
+  header {
+    padding: 20px 24px;
+    background: #0B3A66;
+    color: #FFFFFF;
+  }
+
+  /* Kopf und Fuß bleiben beim seitlichen Scrollen breiter Tabellen links stehen */
+  header > div, footer > div {
+    position: sticky;
+    left: 24px;
+    width: fit-content;
+    max-width: calc(100vw - 64px);
+  }
+
+  .product { color: #B9D6F2; font-size: 9pt; }
+  h1 { margin: 2px 0 14px 0; font-size: 19pt; font-weight: 600; line-height: 1.2; }
+
+  .facts { display: flex; flex-wrap: wrap; gap: 8px 32px; margin: 0; }
+  .facts dt { color: #B9D6F2; font-size: 8.5pt; }
+  .facts dd { margin: 0; font-size: 11pt; font-weight: 600; }
+
+  main { padding: 20px 24px; }
+
+  table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    background: #FFFFFF;
+    border: 1px solid #D5DBE3;
+  }
+
+  th, td {
+    max-width: 420px;
+    padding: 7px 12px;
+    border-bottom: 1px solid #E4E8EE;
+    font-size: 9pt;
+    text-align: left;
+    vertical-align: top;
+    overflow-wrap: break-word;
+  }
+
+  td { white-space: pre-wrap; font-variant-numeric: tabular-nums; }
+
+  th {
+    position: sticky;
+    top: 0;
+    background: #DCE8F4;
+    color: #0B3A66;
+    border-bottom: 2px solid #0B3A66;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  tbody tr:nth-child(even) { background: #F7F9FB; }
+  tbody tr:hover { background: #E8F1FA; }
+  tbody tr:last-child td { border-bottom: 0; }
+
+  .tag {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 3px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .critical { background: #B42318; color: #FFFFFF; }
+  .high     { background: #FCD9C8; color: #7A2A0B; }
+  .medium   { background: #FFEBB0; color: #614700; }
+  .low      { background: #DCEBFA; color: #0B4A80; }
+  .ok       { background: #D5F0DD; color: #14562B; }
+  .neutral  { background: #E4E8EE; color: #3E4C59; }
+
+  h2 { margin: 24px 0 8px 0; color: #0B3A66; font-size: 13pt; font-weight: 600; }
+  main > h2:first-child { margin-top: 0; }
+  .note {
+    position: sticky;
+    left: 24px;
+    width: fit-content;
+    max-width: min(110ch, calc(100vw - 64px));
+    margin: 0 0 16px 0;
+    padding: 10px 14px;
+    background: #FFFFFF;
+    border: 1px solid #D5DBE3;
+  }
+
+  a { color: #0B5CAD; }
+  footer { padding: 0 24px 20px 24px; color: #52606D; font-size: 8.5pt; }
+
+  @media print {
+    @page { size: A4 landscape; margin: 1cm; }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body { width: 100%; background: #FFFFFF; }
+    header { padding: 12px 16px; }
+    main { padding: 12px 0; }
+    footer { padding: 0; }
+    header > div, footer > div, .note, th { position: static; max-width: none; }
+    thead { display: table-header-group; }
+    tr { page-break-inside: avoid; }
+    th, td { max-width: none; padding: 3px 5px; font-size: 7pt; overflow-wrap: anywhere; }
+    th { white-space: normal; overflow-wrap: normal; }
+  }
+'@
+
 # Build the recording report independently of the Windows save dialog.
 function Get-RecordingReportHTML {
     $DateTimeNow = Get-Date -Format "dd.MM.yyyy HH:mm:ss"
@@ -1318,72 +1436,45 @@ function Get-RecordingReportHTML {
 <!DOCTYPE html>
 <html lang="de">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Aufzeichnungs-Report - Connections_Audit</title>
-    <style>
-        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 0; padding: 20px; background-color: #f3f3f3; color: #333; }
-        .container { max-width: 1400px; margin: 0 auto; background: white; padding: 30px; border-radius: 8px; box-shadow: 0 0 20px rgba(0,0,0,0.1); }
-        .header { text-align: center; margin-bottom: 30px; border-bottom: 2px solid #0078D4; padding-bottom: 20px; }
-        h1 { color: #0078D4; margin: 0; font-size: 2.5em; }
-        .subtitle { color: #666; font-size: 1.2em; margin: 10px 0; }
-        .info-box { background-color: #e6f3ff; padding: 15px; border-radius: 6px; margin-bottom: 20px; border-left: 4px solid #0078D4; }
-        .summary { display: flex; justify-content: space-around; margin-bottom: 20px; }
-        .summary-item { text-align: center; background: #f8f9fa; padding: 10px; border-radius: 4px; }
-        .timestamp { text-align: center; color: #666; margin-bottom: 20px; font-style: italic; }
-        table { width: 100%; border-collapse: collapse; margin-top: 20px; font-size: 14px; }
-        th, td { padding: 10px; text-align: left; border-bottom: 1px solid #ddd; }
-        th { background-color: #0078D4; color: white; font-weight: bold; }
-        tr:nth-child(even) { background-color: #f9f9f9; }
-        tr:hover { background-color: #e6f3ff; }
-        .footer { text-align: center; margin-top: 30px; color: #666; border-top: 1px solid #ddd; padding-top: 20px; }
-        .footer p { margin: 5px 0; }
-        .footer a { color: #0078D4; text-decoration: none; }
-        .footer a:hover { text-decoration: underline; }
-        .recording-info { background-color: #fff3cd; padding: 10px; border-radius: 4px; margin-bottom: 20px; border-left: 4px solid #ffc107; }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aufzeichnungs-Report - Connections_Audit</title>
+<style>
+$($script:ReportCss)
+</style>
 </head>
 <body>
-    <div class="container">
-        <div class="header">
-            <h1>Netzwerk-Aufzeichnungs-Report</h1>
-            <div class="subtitle">Connections_Audit Tool - Kontinuierliche Überwachung</div>
-            <div class="info-box">
-                <strong>Computer:</strong> $computerName | <strong>Benutzer:</strong> $userName<br>
-                <strong>Kategorie:</strong> $category<br>$filters
-            </div>
-            <div class="recording-info">
-                <strong>Aufzeichnungszeitraum:</strong> $RecordingStart bis $RecordingEnd<br>
-                <strong>Dauer:</strong> $([Math]::Floor($duration)) Sekunden<br>
-                <strong>Erfassungsstatus:</strong> $captureStatus<br>
-                Eine Zeile je Remote-IP, unabhängig von Ports und Diensten. Anzahl = neu beobachtete TCP-Sockets:
-                ein durchgehend sichtbarer Socket zählt einmal, nach einem fehlenden Snapshot erneut.
-                CreationTime unterscheidet Port-Wiederverwendung, soweit vom Betriebssystem geliefert.<br>
-                Polling alle 3 Sekunden (zzgl. Abfragedauer): keine Mail-/Request-Zählung; kurzlebige Verbindungen zwischen Abfragen können fehlen.
-                TCP-Listener ohne Gegenstelle werden nicht gezählt. UDP zeigt nur lokale Endpunkte, keine Clients oder Verbindungsanzahl.
-                Dienste sind nur aus Ports abgeleitet, keine Protokollanalyse.<br>
-                <strong>Port-Historie:</strong> maximal $($script:MaxRecordingPortsPerSide) verschiedene Ports je Zeile und Seite;
-                weitere Ports werden nicht gespeichert. Betroffene Zeilen: $limitedPortRows.
-                TCP-Zählung und Diensterkennung laufen dennoch für alle beobachteten Sockets/Ports weiter.<br>
-                Grenzen: $($script:MaxRecordingRows) IP-/Endpunktzeilen, $($script:MaxRecordingSockets) aktuelle TCP-Sockets;
-                bei Überschreitung expliziter Stopp ohne stilles Verwerfen.
-            </div>
-        </div>
-        <div class="summary">
-            <div class="summary-item">
-                <strong>IP-/Endpunktzeilen</strong><br>$totalConnections
-            </div>
-            <div class="summary-item">
-                <strong>TCP Remote-IPs</strong><br>$tcpCount
-            </div>
-            <div class="summary-item">
-                <strong>UDP lokale Endpunkte</strong><br>$udpCount
-            </div>
-            <div class="summary-item">
-                <strong>Neu beobachtete TCP-Sockets</strong><br>$socketCount
-            </div>
-        </div>
-        <div class="timestamp">Erstellt am $DateTimeNow</div>
+<header><div>
+    <div class="product">Connections_Audit | Kontinuierliche Überwachung</div>
+    <h1>Netzwerk-Aufzeichnungs-Report</h1>
+    <dl class="facts">
+        <div><dt>Computer</dt><dd>$computerName</dd></div>
+        <div><dt>Benutzer</dt><dd>$userName</dd></div>
+        <div><dt>Zeitraum</dt><dd>$RecordingStart bis $RecordingEnd</dd></div>
+        <div><dt>Dauer</dt><dd>$([Math]::Floor($duration)) Sekunden</dd></div>
+        <div><dt>IP-/Endpunktzeilen</dt><dd>$totalConnections</dd></div>
+        <div><dt>TCP Remote-IPs</dt><dd>$tcpCount</dd></div>
+        <div><dt>UDP lokale Endpunkte</dt><dd>$udpCount</dd></div>
+        <div><dt>Neu beobachtete TCP-Sockets</dt><dd>$socketCount</dd></div>
+        <div><dt>Erstellt am</dt><dd>$DateTimeNow</dd></div>
+    </dl>
+</div></header>
+<main>
+    <div class="note">
+        <strong>Kategorie:</strong> $category<br>$filters<br>
+        <strong>Erfassungsstatus:</strong> $captureStatus<br>
+        Eine Zeile je Remote-IP, unabhängig von Ports und Diensten. Anzahl = neu beobachtete TCP-Sockets:
+        ein durchgehend sichtbarer Socket zählt einmal, nach einem fehlenden Snapshot erneut.
+        CreationTime unterscheidet Port-Wiederverwendung, soweit vom Betriebssystem geliefert.<br>
+        Polling alle 3 Sekunden (zzgl. Abfragedauer): keine Mail-/Request-Zählung; kurzlebige Verbindungen zwischen Abfragen können fehlen.
+        TCP-Listener ohne Gegenstelle werden nicht gezählt. UDP zeigt nur lokale Endpunkte, keine Clients oder Verbindungsanzahl.
+        Dienste sind nur aus Ports abgeleitet, keine Protokollanalyse.<br>
+        <strong>Port-Historie:</strong> maximal $($script:MaxRecordingPortsPerSide) verschiedene Ports je Zeile und Seite;
+        weitere Ports werden nicht gespeichert. Betroffene Zeilen: $limitedPortRows.
+        TCP-Zählung und Diensterkennung laufen dennoch für alle beobachteten Sockets/Ports weiter.<br>
+        Grenzen: $($script:MaxRecordingRows) IP-/Endpunktzeilen, $($script:MaxRecordingSockets) aktuelle TCP-Sockets;
+        bei Überschreitung expliziter Stopp ohne stilles Verwerfen.
+    </div>
         <table>
             <thead>
                 <tr>
@@ -1415,11 +1506,8 @@ function Get-RecordingReportHTML {
     $html += @"
             </tbody>
         </table>
-    </div>
-    <div class="footer">
-        <p>Copyright © $(Get-Date -Format "yyyy") | Autor: Andreas Hepp | Webseite: <a href="https://www.phinit.de">www.phinit.de</a> / <a href="https://www.psscripts.de">www.psscripts.de</a></p>
-        <p>Generiert mit $($script:AppName) v$($script:AppVersion) - Kontinuierliche Aufzeichnung</p>
-    </div>
+</main>
+<footer><div>Copyright © $(Get-Date -Format "yyyy") | Autor: Andreas Hepp | Webseite: <a href="https://www.phinit.de">www.phinit.de</a> / <a href="https://www.psscripts.de">www.psscripts.de</a><br>Generiert mit $($script:AppName) v$($script:AppVersion) - Kontinuierliche Aufzeichnung</div></footer>
 </body>
 </html>
 "@
@@ -1483,52 +1571,30 @@ function Export-HTMLReport {
 <!DOCTYPE html>
 <html lang="de">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Network Connections Report - Connections_Audit</title>
-    <style>
-        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 0; padding: 20px; background-color: #f3f3f3; color: #333; }
-        .container { max-width: 1400px; margin: 0 auto; background: white; padding: 30px; border-radius: 8px; box-shadow: 0 0 20px rgba(0,0,0,0.1); }
-        .header { text-align: center; margin-bottom: 30px; border-bottom: 2px solid #0078D4; padding-bottom: 20px; }
-        h1 { color: #0078D4; margin: 0; font-size: 2.5em; }
-        .subtitle { color: #666; font-size: 1.2em; margin: 10px 0; }
-        .info-box { background-color: #e6f3ff; padding: 15px; border-radius: 6px; margin-bottom: 20px; border-left: 4px solid #0078D4; }
-        .summary { display: flex; justify-content: space-around; margin-bottom: 20px; }
-        .summary-item { text-align: center; background: #f8f9fa; padding: 10px; border-radius: 4px; }
-        .timestamp { text-align: center; color: #666; margin-bottom: 20px; font-style: italic; }
-        table { width: 100%; border-collapse: collapse; margin-top: 20px; font-size: 14px; }
-        th, td { padding: 10px; text-align: left; border-bottom: 1px solid #ddd; }
-        th { background-color: #0078D4; color: white; font-weight: bold; }
-        tr:nth-child(even) { background-color: #f9f9f9; }
-        tr:hover { background-color: #e6f3ff; }
-        .footer { text-align: center; margin-top: 30px; color: #666; border-top: 1px solid #ddd; padding-top: 20px; }
-        .footer p { margin: 5px 0; }
-        .footer a { color: #0078D4; text-decoration: none; }
-        .footer a:hover { text-decoration: underline; }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Network Connections Report - Connections_Audit</title>
+<style>
+$($script:ReportCss)
+</style>
 </head>
 <body>
-    <div class="container">
-        <div class="header">
-            <h1>Network Connections Report</h1>
-            <div class="subtitle">Connections_Audit Tool</div>
-            <div class="info-box">
-                <strong>Computer:</strong> $computerName | <strong>Benutzer:</strong> $userName<br>
-                <strong>Filter:</strong> Kategorie: $category | Protokoll: $protocol | Richtung: $direction
-            </div>
-        </div>
-        <div class="summary">
-            <div class="summary-item">
-                <strong>Gesamt</strong><br>$totalConnections
-            </div>
-            <div class="summary-item">
-                <strong>TCP</strong><br>$tcpCount
-            </div>
-            <div class="summary-item">
-                <strong>UDP</strong><br>$udpCount
-            </div>
-        </div>
-        <div class="timestamp">Erstellt am $DateTimeNow</div>
+<header><div>
+    <div class="product">Connections_Audit</div>
+    <h1>Network Connections Report</h1>
+    <dl class="facts">
+        <div><dt>Computer</dt><dd>$computerName</dd></div>
+        <div><dt>Benutzer</dt><dd>$userName</dd></div>
+        <div><dt>Verbindungen</dt><dd>$totalConnections</dd></div>
+        <div><dt>TCP</dt><dd>$tcpCount</dd></div>
+        <div><dt>UDP</dt><dd>$udpCount</dd></div>
+        <div><dt>Kategorie</dt><dd>$category</dd></div>
+        <div><dt>Protokoll</dt><dd>$protocol</dd></div>
+        <div><dt>Richtung</dt><dd>$direction</dd></div>
+        <div><dt>Erstellt am</dt><dd>$DateTimeNow</dd></div>
+    </dl>
+</div></header>
+<main>
         <table>
             <thead>
                 <tr>
@@ -1555,11 +1621,8 @@ function Export-HTMLReport {
     $html += @"
             </tbody>
         </table>
-    </div>
-    <div class="footer">
-        <p>Copyright © $(Get-Date -Format "yyyy") | Autor: Andreas Hepp | Webseite: <a href="https://www.phinit.de">www.phinit.de</a> / <a href="https://www.psscripts.de">www.psscripts.de</a></p>
-        <p>Generiert mit $($script:AppName) v$($script:AppVersion)</p>
-    </div>
+</main>
+<footer><div>Copyright © $(Get-Date -Format "yyyy") | Autor: Andreas Hepp | Webseite: <a href="https://www.phinit.de">www.phinit.de</a> / <a href="https://www.psscripts.de">www.psscripts.de</a><br>Generiert mit $($script:AppName) v$($script:AppVersion)</div></footer>
 </body>
 </html>
 "@

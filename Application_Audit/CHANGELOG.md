@@ -6,6 +6,13 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Ve
 > **Hinweis zur Herkunft:** 0.0.1 ist der Stand des Repository-Imports (19.01.2026, Datum aus dem Skript-Header).
 > Ab 0.0.2 entspricht jeder Eintrag einem Pull Request (siehe Verweis unter der Version).
 
+## [0.1.2] – 30.12.2026
+
+Pull Request: [#10](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/10) – einheitliches Berichtslayout.
+
+### Geändert
+- **HTML-Berichte:** neues, in allen Tools einheitliches Layout, linksbündig über die volle Fensterbreite statt zentriert. Kopfbereich mit den Eckdaten; Spaltenköpfe bleiben beim Scrollen sichtbar, die Überschrift jeder Kategorie nennt die Anzahl der Einträge.
+
 ## [0.1.1] – 30.12.2026
 
 Pull Request: [#8](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/8) – Gesamtbericht und fünfte Audit-Runde.
