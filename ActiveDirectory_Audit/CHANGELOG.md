@@ -3,6 +3,14 @@
 Alle nennenswerten Änderungen an `ActiveDirectory_Audit.ps1` werden in dieser Datei dokumentiert.
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [0.7.4] – 30.12.2026
+
+Pull Request: [#9](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/9) – Bereiche im Gesamtbericht auswählen.
+
+### Hinzugefügt
+- **Gesamtbericht:** Die Berichte lassen sich vor dem Start nach Kategorie oder einzeln an- und abwählen; „Alle“ und „Keine“ schalten die gesamte Liste um. Beim ersten Öffnen ist alles ausgewählt, danach bleibt die Auswahl bis zum Beenden des Tools erhalten.
+- **Übersicht:** Bei einer Teilauswahl nennen die HTML-Übersicht und die Abschlussmeldung den Umfang, z. B. „12 von 145 Bereichen“.
+
 ## [0.7.3] – 30.12.2026
 
 Pull Request: [#7](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/7) – Gesamtbericht und fünfte Audit-Runde.

@@ -1,6 +1,6 @@
 # ActiveDirectory_Audit
 
-![Version](https://img.shields.io/badge/Version-0.7.3-blue?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-0.7.4-blue?style=for-the-badge)
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1-blue?style=for-the-badge&logo=powershell)
 
 > Skript / Script: [`ActiveDirectory_Audit.ps1`](ActiveDirectory_Audit.ps1) · Änderungen / Changes: [CHANGELOG.md](CHANGELOG.md) · Security-Wiki: [WIKISITE.md](WIKISITE.md) · Lizenz / License: [LICENSE](../LICENSE)
@@ -37,14 +37,14 @@
 - **Modern WPF Interface**: Clean, intuitive Windows 11-style UI
 - **Real-time Analysis**: Instant report generation without database requirements
 - **Export Capabilities**: Export results to CSV or HTML
-- **Full Report**: Run all reports in sequence and save one file per report (CSV, HTML or both)
+- **Full Report**: Run all or selected reports in sequence and save one file per report (CSV, HTML or both)
 - **Advanced Filtering**: Powerful search and filter options for all reports
 - **Security Focused**: Extensive security analysis and vulnerability detection
 - **No Dependencies**: Works with standard PowerShell and AD modules
 
 ## 🆕 Latest Version
 
-**Current Version**: v0.7.3 (`ActiveDirectory_Audit.ps1`) – 30.12.2026
+**Current Version**: v0.7.4 (`ActiveDirectory_Audit.ps1`) – 30.12.2026
 
 > ActiveDirectory_Audit is the **design template** for all PhinIT tools: dark header with counters and Help/About, sidebar with expandable sections, white result card, dark footer with version, status indicator and © PhinIT link.
 
@@ -137,6 +137,9 @@ All former placeholder buttons now run real reports (event log queries are limit
 ## 📈 Version History
 
 > Detailed changes: [CHANGELOG.md](CHANGELOG.md)
+
+### v0.7.4
+- Full report: select or deselect reports by category or individually
 
 ### v0.7.3
 - New button "Gesamtbericht" (full report): choose folder and format, then all reports are saved automatically, one file each plus an overview
@@ -250,8 +253,8 @@ The tool supports multi-select for:
 
 ### Full report
 1. Click **Gesamtbericht** below the CSV/HTML buttons
-2. Choose the target folder, then CSV, HTML or both
-3. All reports run one after the other. Each one is saved as its own file in a new subfolder `Gesamtbericht_<timestamp>`; `00_Uebersicht_*` lists status, row count and errors
+2. Choose the target folder, then select the reports (whole categories or individual reports) and CSV, HTML or both
+3. The selected reports run one after the other. Each one is saved as its own file in a new subfolder `Gesamtbericht_<timestamp>`; `00_Uebersicht_*` lists status, row count and errors
 
 Reports without data create no file. The button cancels the run between two reports. GPO Backup Status runs without a backup folder. Large domains can take a long time. The files contain sensitive directory data; store them in a protected location.
 
@@ -296,14 +299,14 @@ Contributions are welcome! Please feel free to submit a Pull Request.
 - **Moderne WPF-Oberfläche**: Saubere, intuitive Windows 11-Style Benutzeroberfläche
 - **Echtzeit-Analyse**: Sofortige Berichtserstellung ohne Datenbankanforderungen
 - **Export-Funktionen**: Export der Ergebnisse nach CSV oder HTML
-- **Gesamtbericht**: Alle Bereiche nacheinander ausführen und je Bereich eine Datei ablegen (CSV, HTML oder beides)
+- **Gesamtbericht**: Alle oder ausgewählte Bereiche nacheinander ausführen und je Bereich eine Datei ablegen (CSV, HTML oder beides)
 - **Erweiterte Filterung**: Leistungsstarke Such- und Filteroptionen für alle Berichte
 - **Sicherheitsfokussiert**: Umfangreiche Sicherheitsanalyse und Schwachstellenerkennung
 - **Keine Abhängigkeiten**: Funktioniert mit Standard PowerShell und AD-Modulen
 
 ## 🆕 Neueste Version
 
-**Aktuelle Version**: v0.7.3 (`ActiveDirectory_Audit.ps1`) – 30.12.2026
+**Aktuelle Version**: v0.7.4 (`ActiveDirectory_Audit.ps1`) – 30.12.2026
 
 > ActiveDirectory_Audit ist die **Design-Vorlage** für alle PhinIT-Tools: dunkle Kopfzeile mit Zählern und Help/About, Sidebar mit aufklappbaren Bereichen, weiße Ergebnis-Karte, dunkle Fußzeile mit Version, Statusanzeige und © PhinIT-Link.
 
@@ -397,6 +400,9 @@ Alle bisherigen Platzhalter-Buttons liefern jetzt echte Reports (Eventlog-Abfrag
 ## 📈 Versionshistorie
 
 > Detaillierte Änderungen: [CHANGELOG.md](CHANGELOG.md)
+
+### v0.7.4
+- Gesamtbericht: Berichte nach Kategorie oder einzeln an- und abwählen
 
 ### v0.7.3
 - Neuer Button „Gesamtbericht“: Ordner und Format wählen, danach werden alle Bereiche automatisch gespeichert, je Bereich eine Datei plus Übersicht
@@ -510,8 +516,8 @@ Das Tool unterstützt Mehrfachauswahl für:
 
 ### Gesamtbericht
 1. Unter den Buttons CSV/HTML auf **Gesamtbericht** klicken
-2. Zielordner wählen, danach CSV, HTML oder beides
-3. Alle Bereiche laufen nacheinander. Jeder wird als eigene Datei im neuen Unterordner `Gesamtbericht_<Zeitstempel>` gespeichert; `00_Uebersicht_*` zeigt Status, Anzahl und Fehler
+2. Zielordner wählen, danach die Berichte (ganze Kategorien oder einzeln) sowie CSV, HTML oder beides
+3. Die ausgewählten Bereiche laufen nacheinander. Jeder wird als eigene Datei im neuen Unterordner `Gesamtbericht_<Zeitstempel>` gespeichert; `00_Uebersicht_*` zeigt Status, Anzahl und Fehler
 
 Bereiche ohne Daten erzeugen keine Datei. Der Button bricht den Lauf zwischen zwei Bereichen ab. „GPO Backup Status“ läuft ohne Backup-Ordner. In großen Domänen kann der Lauf lange dauern. Die Dateien enthalten sensible Verzeichnisdaten und gehören an einen geschützten Ort.
 
