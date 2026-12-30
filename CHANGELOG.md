@@ -4,13 +4,18 @@ Repository-weite Änderungen. Modulspezifische Änderungen stehen in der jeweili
 
 | Modul | Aktuelle Version | Changelog |
 |-------|------------------|-----------|
-| ActiveDirectory_Audit | 0.6.8 | [ActiveDirectory_Audit/CHANGELOG.md](ActiveDirectory_Audit/CHANGELOG.md) |
-| WindowsServer_Audit (WindowsServer_Audit) | 0.4.5 | [WindowsServer_Audit/CHANGELOG.md](WindowsServer_Audit/CHANGELOG.md) |
-| Application_Audit | 0.0.4 | [Application_Audit/CHANGELOG.md](Application_Audit/CHANGELOG.md) |
-| Connections_Audit | 0.0.7 | [Connections_Audit/CHANGELOG.md](Connections_Audit/CHANGELOG.md) |
+| ActiveDirectory_Audit | 0.6.10 | [ActiveDirectory_Audit/CHANGELOG.md](ActiveDirectory_Audit/CHANGELOG.md) |
+| WindowsServer_Audit (WindowsServer_Audit) | 0.4.6 | [WindowsServer_Audit/CHANGELOG.md](WindowsServer_Audit/CHANGELOG.md) |
+| Application_Audit | 0.0.5 | [Application_Audit/CHANGELOG.md](Application_Audit/CHANGELOG.md) |
+| Connections_Audit | 0.0.9 | [Connections_Audit/CHANGELOG.md](Connections_Audit/CHANGELOG.md) |
 
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). Repository-Einträge sind nach Datum und Pull Request benannt.
 Grundlage sind die [Pull Requests](https://github.com/PS-PhinIT/PhinIT.PowerShell_Auditing-Reporting/pulls?q=is%3Apr) des Repositorys; der Stand vor dem ersten Pull Request (Erstimport) wurde aus der Git-Historie rekonstruiert.
+
+## 2026-12-30 – Export-Dateinamen nach Bereich
+
+### Geändert
+- **ActiveDirectory_Audit 0.6.10**, **WindowsServer_Audit 0.4.6**, **Application_Audit 0.0.5**, **Connections_Audit 0.0.9:** Exportdateien heißen einheitlich `<Bereich>_<yyyyMMdd_HHmmss>`. Details in den Modul-Changelogs.
 
 ## 2026-10-14 – Pull Request [#3](https://github.com/PS-PhinIT/PhinIT.PowerShell_Auditing-Reporting/pull/3): ActiveDirectory_Audit – Korrekturen aus dem Konsolen-Log
 

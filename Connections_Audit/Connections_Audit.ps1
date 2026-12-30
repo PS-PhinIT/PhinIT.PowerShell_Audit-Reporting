@@ -1,4 +1,4 @@
-﻿# Connections_Audit.ps1 - Version 0.0.8 (Versionshistorie: siehe CHANGELOG.md)
+﻿# Connections_Audit.ps1 - Version 0.0.9 (Versionshistorie: siehe CHANGELOG.md)
 # Advanced Network Connections Monitor with WPF GUI - Admin Edition
 # Filter-Presets (presets.json) | Lazy Loading + Recording + Color-Coded Categories
 # Performance: 80-90% schneller beim Start durch Lazy Loading
@@ -6,8 +6,8 @@
 
 # Name, Version und Stand zentral – werden in Fenstertitel, Kopf-/Fußzeile, Info-Dialog, Log und HTML-Reports verwendet
 $script:AppName    = 'Connections_Audit'
-$script:AppVersion = '0.0.8'
-$script:AppDate    = '15.10.2026'
+$script:AppVersion = '0.0.9'
+$script:AppDate    = '30.12.2026'
 
 # ===== Optional Logging System =====
 $Global:LoggingEnabled = $false  # Set to $true to enable logging to file
@@ -1393,12 +1393,25 @@ function Get-RecordingReportHTML {
     return $html
 }
 
+# Einheitlicher Export-Dateiname: <Bereich>_<Zeitstempel>[.<Endung>]; Leer- und Sonderzeichen werden zu "_"
+function Get-ExportFileName {
+    param(
+        [AllowNull()][AllowEmptyString()][string]$Area,
+        [string]$Extension
+    )
+    $safeArea = ($Area -replace '[^\p{L}\p{Nd}-]+', '_').Trim('_')
+    if (-not $safeArea) { $safeArea = $script:AppName }
+    $name = "${safeArea}_$(Get-Date -Format 'yyyyMMdd_HHmmss')"
+    if ($Extension) { $name += ".$Extension" }
+    return $name
+}
+
 function Export-RecordingReportHTML {
     $html = Get-RecordingReportHTML
     $saveFileDialog = New-Object System.Windows.Forms.SaveFileDialog
     $saveFileDialog.Filter = "HTML files (*.html)|*.html"
     $saveFileDialog.Title = "Aufzeichnungs-Report speichern"
-    $saveFileDialog.FileName = "RecordingReport_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"
+    $saveFileDialog.FileName = Get-ExportFileName -Area 'Aufzeichnung' -Extension 'html'
 
     if ($saveFileDialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
         $html | Out-File -FilePath $saveFileDialog.FileName -Encoding UTF8
@@ -1414,6 +1427,10 @@ function Export-HTMLReport {
         [Parameter(Mandatory=$true)][string]$direction,
         [Parameter(Mandatory=$false)][string]$category = "Alle Kategorien"
     )
+
+    # Bereich = gewählte Kategorie; ohne Kategoriefilter der Name des Tools
+    $exportArea = if ($category -eq 'Alle Kategorien') { $script:AppName } else { $category }
+    $exportFileName = Get-ExportFileName -Area $exportArea -Extension 'html'
 
     $DateTimeNow = Get-Date -Format "dd.MM.yyyy HH:mm:ss"
     $totalConnections = $connections.Count
@@ -1513,7 +1530,7 @@ function Export-HTMLReport {
     $saveFileDialog = New-Object System.Windows.Forms.SaveFileDialog
     $saveFileDialog.Filter = "HTML files (*.html)|*.html"
     $saveFileDialog.Title = "HTML Report speichern"
-    $saveFileDialog.FileName = "NetworkConnectionsReport_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"
+    $saveFileDialog.FileName = $exportFileName
 
     if ($saveFileDialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
         $html | Out-File -FilePath $saveFileDialog.FileName -Encoding UTF8

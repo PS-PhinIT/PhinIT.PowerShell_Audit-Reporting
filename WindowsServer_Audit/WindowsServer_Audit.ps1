@@ -1,7 +1,7 @@
 ﻿<#
 ================================================================================
     WindowsServer_Audit - Windows Server Audit Tool
-    Version: 0.4.5
+    Version: 0.4.6
     
     Beschreibung:
     Umfassendes Server-Audit-Tool mit moderner WPF-GUI.
@@ -16,8 +16,8 @@
 
 # Name, Version und Stand zentral – werden in Fenstertitel, Kopf-/Fußzeile, Info-Dialog und HTML-Report verwendet
 $script:AppName    = 'WindowsServer_Audit'
-$script:AppVersion = '0.4.5'
-$script:AppDate    = '14.10.2026'
+$script:AppVersion = '0.4.6'
+$script:AppDate    = '30.12.2026'
 
 [xml]$Global:XAML = @"
 <Window
@@ -782,6 +782,19 @@ function ConvertTo-CsvSafeObject {
     }
 }
 
+# Einheitlicher Export-Dateiname: <Bereich>_<Zeitstempel>[.<Endung>]; Leer- und Sonderzeichen werden zu "_"
+function Get-ExportFileName {
+    param(
+        [AllowNull()][AllowEmptyString()][string]$Area,
+        [string]$Extension
+    )
+    $safeArea = ($Area -replace '[^\p{L}\p{Nd}-]+', '_').Trim('_')
+    if (-not $safeArea) { $safeArea = $script:AppName }
+    $name = "${safeArea}_$(Get-Date -Format 'yyyyMMdd_HHmmss')"
+    if ($Extension) { $name += ".$Extension" }
+    return $name
+}
+
 function Update-Output {
     param([PSObject[]]$Data)
     try {
@@ -858,10 +871,6 @@ function Clear-Output {
 
 function Update-Status {
     param([string]$Status)
-    # Letzten Audit-Titel merken (Statustext ist nach dem Laden immer "Fertig")
-    if ($Status -match '^(.+?) (wird|werden) geladen\.\.\.$') {
-        $script:LastAuditTitle = $Matches[1]
-    }
     $StatusBarText.Text = $Status
     $window.Dispatcher.Invoke([Action]{}, "Background")
 }
@@ -931,6 +940,7 @@ function Start-AuditJob {
             FunctionName = $FunctionName
             Status       = $Status -replace '\.\.\.$', ''
             Started      = [DateTime]::Now
+            Title        = $null
         }
         Set-AuditUiBusy $true
         $script:AuditTimer.Start()
@@ -960,6 +970,8 @@ function Complete-AuditJob {
     }
 
     $script:AuditTimer.Stop()
+    # Erst jetzt übernehmen: Bis hierhin zeigt die Tabelle noch die Ergebnisse des vorherigen Audits
+    $script:LastAuditTitle = $job.Title
     $hadError = $false
     try {
         $results = $job.PowerShell.EndInvoke($job.Handle)
@@ -992,6 +1004,18 @@ function Complete-AuditJob {
 }
 
 $script:AuditTimer.Add_Tick({ Complete-AuditJob })
+
+# Bereich (Button-Beschriftung) für Report-Titel und Export-Dateinamen merken; läuft nach dem eigenen Click-Handler des Buttons
+$window.AddHandler([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent, [System.Windows.RoutedEventHandler]{
+    param($eventSender, $eventArgs)
+    $button = $eventArgs.OriginalSource
+    if ($script:AuditButtons -notcontains $button) { return }
+    if ($null -ne $script:AuditJob) {
+        $script:AuditJob.Title = [string]$button.Content
+    } else {
+        $script:LastAuditTitle = [string]$button.Content
+    }
+})
 
 # ============================================================================
 # TABLE FORMATTING FUNCTIONS - REMOVED (Using DataGrid Now)
@@ -2716,10 +2740,8 @@ function Export-AuditResultsToHtml {
 </html>
 "@
 
-        # Dateiname mit Zeitstempel erstellen
-        $timestamp = Get-Date -Format "yyyyMMdd_HHmmss"
-        $safeTitle = ($Title -replace '[^a-zA-Z0-9äöüÄÖÜß_]', '_').Substring(0, [Math]::Min(30, $Title.Length))
-        $fileName = "AuditReport_${safeTitle}_${timestamp}.html"
+        # Dateiname entspricht dem Bereich
+        $fileName = Get-ExportFileName -Area $Title -Extension 'html'
         
         # SaveFileDialog anzeigen
         $dialog = New-Object System.Windows.Forms.SaveFileDialog
@@ -3068,7 +3090,7 @@ $window.FindName("ButtonExportCSV").Add_Click({
         $dialog = New-Object System.Windows.Forms.SaveFileDialog
         $dialog.Filter = "CSV Files (*.csv)|*.csv|Text Files (*.txt)|*.txt|All Files (*.*)|*.*"
         $dialog.DefaultExt = "csv"
-        $dialog.FileName = "WindowsServer_Audit_Export_$(Get-Date -Format 'yyyyMMdd_HHmmss')"
+        $dialog.FileName = Get-ExportFileName -Area $script:LastAuditTitle -Extension 'csv'
         $dialog.InitialDirectory = [Environment]::GetFolderPath("Desktop")
 
         if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
@@ -3135,7 +3157,7 @@ $window.FindName("ButtonExportHTML").Add_Click({
         
         # HTML Export
         $title = $script:LastAuditTitle
-        if ([string]::IsNullOrWhiteSpace($title)) { $title = "Audit Results" }
+        if ([string]::IsNullOrWhiteSpace($title)) { $title = $script:AppName }
         
         Export-AuditResultsToHtml -Title $title -Data $DataGridResults.ItemsSource -Category "Audit"
     } catch {

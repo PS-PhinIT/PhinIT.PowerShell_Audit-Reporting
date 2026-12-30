@@ -6,6 +6,13 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Ve
 > **Hinweis zur Herkunft:** 0.0.1 ist der Stand des Repository-Imports (19.01.2026, Datum aus dem Skript-Header).
 > Ab 0.0.2 entspricht jeder Eintrag einem Pull Request (siehe Verweis unter der Version).
 
+## [0.0.5] – 30.12.2026
+
+Pull Request: siehe [Pull Requests zu Application_Audit](https://github.com/PS-PhinIT/PhinIT.PowerShell_Auditing-Reporting/pulls?q=is%3Apr+Application_Audit).
+
+### Geändert
+- Export: HTML-Datei und CSV-Ordner heißen nach dem Bereich, z. B. `Installierte_Programme_20261230_101500.html`; bei mehreren Kategorien `Application_Audit_…` (bisher `ClientAudit_Report_…` bzw. `ClientAudit_CSV_…`). Die CSV-Dateien im Ordner heißen unverändert wie ihre Kategorie.
+
 ## [0.0.4] – 14.10.2026
 
 Pull Request: [#2](https://github.com/PS-PhinIT/PhinIT.PowerShell_Auditing-Reporting/pull/2) – zweite Audit-Runde, einheitliche Oberfläche nach Vorlage ActiveDirectory_Audit.

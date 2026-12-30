@@ -1,7 +1,7 @@
 ﻿<#
 ================================================================================
     ActiveDirectory_Audit - Active Directory Reporting Tool
-    Version: 0.6.9
+    Version: 0.6.10
     
     Beschreibung:
     Umfassendes Reporting-Tool für Active Directory mit moderner WPF-GUI.
@@ -40,8 +40,8 @@ AUTOR:
 
 # Name, Version und Stand zentral – werden in Fenstertitel, Kopf-/Fußzeile und im Info-Dialog verwendet
 $script:AppName    = 'ActiveDirectory_Audit'
-$script:AppVersion = '0.6.9'
-$script:AppDate    = '15.10.2026'
+$script:AppVersion = '0.6.10'
+$script:AppDate    = '30.12.2026'
 
 [xml]$Global:XAML = @"
 <Window
@@ -17408,6 +17408,41 @@ Function Show-QuickReport {
     }
 }
 
+# Einheitlicher Export-Dateiname: <Bereich>_<Zeitstempel>[.<Endung>]; Leer- und Sonderzeichen werden zu "_"
+function Get-ExportFileName {
+    param(
+        [AllowNull()][AllowEmptyString()][string]$Area,
+        [string]$Extension
+    )
+    $safeArea = ($Area -replace '[^\p{L}\p{Nd}-]+', '_').Trim('_')
+    if (-not $safeArea) { $safeArea = $script:AppName }
+    $name = "${safeArea}_$(Get-Date -Format 'yyyyMMdd_HHmmss')"
+    if ($Extension) { $name += ".$Extension" }
+    return $name
+}
+
+# Merkt sich den Bereich (Button-Beschriftung) der aktuell angezeigten Ergebnisse für den Export-Dateinamen.
+# Aufruf nach dem Click-Handler des Buttons: Hat der Report die Tabelle nicht neu befüllt, bleibt der bisherige Bereich gültig.
+function Update-ExportArea {
+    param($Button)
+    if ($Button -isnot [System.Windows.Controls.Button]) { return }
+
+    if ($Button.Name -eq 'ButtonQueryAD') {
+        $selected = @($Global:RadioButtonUser, $Global:RadioButtonGroup, $Global:RadioButtonComputer, $Global:RadioButtonGroupMemberships) |
+            Where-Object { $null -ne $_ -and $_.IsChecked } | Select-Object -First 1
+        $area = if ($selected) { [string]$selected.Content } else { $null }
+    } elseif ($Button.Name -like 'ButtonQuick*') {
+        $area = [string]$Button.Content
+    } else {
+        return
+    }
+
+    $source = $Global:DataGridResults.ItemsSource
+    if ($null -ne $source -and [object]::ReferenceEquals($source, $script:ExportAreaSource)) { return }
+    $script:ExportAreaSource = $source
+    $script:ExportArea = $area
+}
+
 # --- Globale Variablen für UI Elemente --- 
 Function Initialize-ADReportForm {
     param($XAMLContent)
@@ -19665,6 +19700,7 @@ Function Initialize-ADReportForm {
         $SaveFileDialog = New-Object System.Windows.Forms.SaveFileDialog
         $SaveFileDialog.Filter = "CSV (Comma delimited) (*.csv)|*.csv"
         $SaveFileDialog.Title = "Save CSV file as"
+        $SaveFileDialog.FileName = Get-ExportFileName -Area $script:ExportArea -Extension 'csv'
         $SaveFileDialog.InitialDirectory = [Environment]::GetFolderPath("MyDocuments")
 
         if ($SaveFileDialog.ShowDialog() -eq "OK") {
@@ -19707,6 +19743,7 @@ Function Initialize-ADReportForm {
         $SaveFileDialog = New-Object System.Windows.Forms.SaveFileDialog
         $SaveFileDialog.Filter = "HTML File (*.html;*.htm)|*.html;*.htm"
         $SaveFileDialog.Title = "Save HTML file as"
+        $SaveFileDialog.FileName = Get-ExportFileName -Area $script:ExportArea -Extension 'html'
         $SaveFileDialog.InitialDirectory = [Environment]::GetFolderPath("MyDocuments")
 
         if ($SaveFileDialog.ShowDialog() -eq "OK") {
@@ -21942,6 +21979,14 @@ Function Initialize-ADReportForm {
     })
 
     # Fenster anzeigen
+    # Bereich für den Export-Dateinamen: Click-Ereignisse aller Buttons laufen nach deren eigenem Handler hier zusammen
+    $script:ExportArea = $null
+    $script:ExportAreaSource = $null
+    $Window.AddHandler([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent, [System.Windows.RoutedEventHandler]{
+        param($eventSender, $eventArgs)
+        Update-ExportArea -Button $eventArgs.OriginalSource
+    })
+
     [VOID]$Window.ShowDialog()
 }
 
