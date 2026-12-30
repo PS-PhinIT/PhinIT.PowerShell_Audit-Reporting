@@ -1,7 +1,7 @@
 ﻿<#
 ================================================================================
     WindowsServer_Audit - Windows Server Audit Tool
-    Version: 0.4.6
+    Version: 0.5.0
     
     Beschreibung:
     Umfassendes Server-Audit-Tool mit moderner WPF-GUI.
@@ -16,7 +16,7 @@
 
 # Name, Version und Stand zentral – werden in Fenstertitel, Kopf-/Fußzeile, Info-Dialog und HTML-Report verwendet
 $script:AppName    = 'WindowsServer_Audit'
-$script:AppVersion = '0.4.6'
+$script:AppVersion = '0.5.0'
 $script:AppDate    = '30.12.2026'
 
 [xml]$Global:XAML = @"
@@ -283,6 +283,8 @@ $script:AppDate    = '30.12.2026'
                                 <Button x:Name="ButtonCPUInfo" Content="CPU Details" Style="{StaticResource SidebarButton}" ToolTip="CPU specifications" />
                                 <Button x:Name="ButtonMemoryInfo" Content="Memory Details" Style="{StaticResource SidebarButton}" ToolTip="Memory information" />
                                 <Button x:Name="ButtonStorageInfo" Content="Storage Summary" Style="{StaticResource SidebarButton}" ToolTip="Disk and volume information" />
+                                <Button x:Name="ButtonTimeSync" Content="Time Synchronization" Style="{StaticResource SidebarButton}" ToolTip="Time source, NTP servers and time service" />
+                                <Button x:Name="ButtonPendingReboot" Content="Pending Reboot" Style="{StaticResource SidebarButton}" ToolTip="Pending restart and last boot time" />
                             </StackPanel>
                         </Expander>
 
@@ -294,7 +296,7 @@ $script:AppDate    = '30.12.2026'
                             <StackPanel>
                                 <Button x:Name="ButtonNetConfig" Content="IP Configuration" Style="{StaticResource SidebarButton}" ToolTip="Network IP settings" />
                                 <Button x:Name="ButtonNetAdapters" Content="Network Adapters" Style="{StaticResource SidebarButton}" ToolTip="Network adapter status" />
-                                <Button x:Name="ButtonTCPConnections" Content="Active Connections" Style="{StaticResource SidebarButton}" ToolTip="Listen ports and connections" />
+                                <Button x:Name="ButtonTCPConnections" Content="Active Connections" Style="{StaticResource SidebarButton}" ToolTip="Listening and established TCP connections, UDP endpoints" />
                                 <Button x:Name="ButtonFirewallRules" Content="Firewall Rules" Style="{StaticResource SidebarButton}" ToolTip="Active firewall rules" />
                                 <Button x:Name="ButtonFirewallProfiles" Content="Firewall Profiles" Style="{StaticResource SidebarButton}" ToolTip="Firewall profile status and default actions" />
                             </StackPanel>
@@ -308,7 +310,7 @@ $script:AppDate    = '30.12.2026'
                             <StackPanel>
                                 <Button x:Name="ButtonAutomaticServices" Content="Automatic Services" Style="{StaticResource SidebarButton}" ToolTip="Services set to automatic" />
                                 <Button x:Name="ButtonRunningServices" Content="Running Services" Style="{StaticResource SidebarButton}" ToolTip="Currently running services" />
-                                <Button x:Name="ButtonScheduledTasks" Content="Scheduled Tasks" Style="{StaticResource SidebarButton}" ToolTip="Ready scheduled tasks" />
+                                <Button x:Name="ButtonScheduledTasks" Content="Scheduled Tasks" Style="{StaticResource SidebarButton}" ToolTip="Scheduled tasks with account, run level and action" />
                             </StackPanel>
                         </Expander>
 
@@ -321,6 +323,8 @@ $script:AppDate    = '30.12.2026'
                                 <Button x:Name="ButtonInstalledFeatures" Content="Installed Features" Style="{StaticResource SidebarButton}" ToolTip="Windows features in use" />
                                 <Button x:Name="ButtonInstalledPrograms" Content="Installed Programs" Style="{StaticResource SidebarButton}" ToolTip="Software inventory" />
                                 <Button x:Name="ButtonWindowsUpdates" Content="Recent Updates" Style="{StaticResource SidebarButton}" ToolTip="Latest Windows patches" />
+                                <Button x:Name="ButtonMissingUpdates" Content="Missing Updates" Style="{StaticResource SidebarButton}" ToolTip="Updates not yet installed (search can take several minutes)" />
+                                <Button x:Name="ButtonUpdateSettings" Content="Windows Update Settings" Style="{StaticResource SidebarButton}" ToolTip="Update source and automatic update policy" />
                                 <Button x:Name="ButtonServerBackup" Content="Windows Server Backup" Style="{StaticResource SidebarButton}" ToolTip="Windows Server Backup sets" />
                             </StackPanel>
                         </Expander>
@@ -333,7 +337,7 @@ $script:AppDate    = '30.12.2026'
                             <StackPanel>
                                 <Button x:Name="ButtonInstalledCertificates" Content="Installed Certificates" Style="{StaticResource SidebarButton}" ToolTip="Local machine certificates" />
                                 <Button x:Name="ButtonCertificateAuthorities" Content="Certificate Authorities" Style="{StaticResource SidebarButton}" ToolTip="Root and intermediate CAs" />
-                                <Button x:Name="ButtonExpiringCertificates" Content="Expiring Certificates" Style="{StaticResource SidebarButton}" ToolTip="Certificates expiring in 90 days" />
+                                <Button x:Name="ButtonExpiringCertificates" Content="Expiring Certificates" Style="{StaticResource SidebarButton}" ToolTip="Expired certificates and certificates expiring in 90 days" />
                             </StackPanel>
                         </Expander>
 
@@ -459,7 +463,7 @@ $script:AppDate    = '30.12.2026'
                             Style="{StaticResource ExpanderStyle}">
                             <StackPanel>
                                 <Button x:Name="ButtonFileShares" Content="File Shares" Style="{StaticResource SidebarButton}" ToolTip="SMB file shares" />
-                                <Button x:Name="ButtonSharePermissions" Content="Share Permissions" Style="{StaticResource SidebarButton}" ToolTip="Share ACLs and permissions" />
+                                <Button x:Name="ButtonSharePermissions" Content="Share Permissions" Style="{StaticResource SidebarButton}" ToolTip="Share permissions, flags write access for everyone" />
                                 <Button x:Name="ButtonFileQuotas" Content="File Quotas (FSRM)" Style="{StaticResource SidebarButton}" ToolTip="File Server Resource Manager quotas" />
                                 <Button x:Name="ButtonShadowCopies" Content="Shadow Copies" Style="{StaticResource SidebarButton}" ToolTip="Volume shadow copies / snapshots" />
                             </StackPanel>
@@ -471,9 +475,6 @@ $script:AppDate    = '30.12.2026'
                             IsExpanded="False"
                             Style="{StaticResource ExpanderStyle}">
                             <StackPanel>
-                                <Button x:Name="ButtonADDCExtended" Content="Domain Controllers (Extended)" Style="{StaticResource SidebarButton}" ToolTip="Detailed DC information" />
-                                <Button x:Name="ButtonADFunctionalLevels" Content="Functional Levels" Style="{StaticResource SidebarButton}" ToolTip="Domain and forest functional levels" />
-                                <Button x:Name="ButtonADSites" Content="Sites &amp; Subnets" Style="{StaticResource SidebarButton}" ToolTip="AD sites and subnets configuration" />
                                 <Button x:Name="ButtonADGPO" Content="Group Policy Summary" Style="{StaticResource SidebarButton}" ToolTip="GPO overview and statistics" />
                                 <Button x:Name="ButtonADClustering" Content="Failover Clustering" Style="{StaticResource SidebarButton}" ToolTip="Failover cluster configuration" />
                                 <Button x:Name="ButtonADGroups" Content="Groups" Style="{StaticResource SidebarButton}" ToolTip="AD groups (scope, category)" />
@@ -514,6 +515,27 @@ $script:AppDate    = '30.12.2026'
                                 <Button x:Name="ButtonPrivilegeAudit" Content="Privilege Use Audit" Style="{StaticResource SidebarButton}" ToolTip="Event IDs 4672/4673/4674" />
                                 <Button x:Name="ButtonDefender" Content="Microsoft Defender" Style="{StaticResource SidebarButton}" ToolTip="Defender status and signatures" />
                                 <Button x:Name="ButtonUAC" Content="UAC Settings" Style="{StaticResource SidebarButton}" ToolTip="User Account Control configuration" />
+                            </StackPanel>
+                        </Expander>
+
+                        <!--  Security Baseline  -->
+                        <Expander
+                            Header="🛡️ Security Baseline"
+                            IsExpanded="True"
+                            Style="{StaticResource ExpanderStyle}">
+                            <StackPanel>
+                                <Button x:Name="ButtonLocalAdmins" Content="Local Administrators" Style="{StaticResource SidebarButton}" ToolTip="Members of the local Administrators group" />
+                                <Button x:Name="ButtonCredentialProtection" Content="Credential Protection" Style="{StaticResource SidebarButton}" ToolTip="LSA protection, WDigest, NTLM, Credential Guard, Secure Boot, TPM" />
+                                <Button x:Name="ButtonSmbSecurity" Content="SMB &amp; Legacy Protocols" Style="{StaticResource SidebarButton}" ToolTip="SMBv1, SMB signing and encryption, LLMNR, NetBIOS" />
+                                <Button x:Name="ButtonTlsSettings" Content="TLS / SChannel" Style="{StaticResource SidebarButton}" ToolTip="SSL/TLS versions and .NET settings" />
+                                <Button x:Name="ButtonRemoteAccess" Content="RDP &amp; WinRM Security" Style="{StaticResource SidebarButton}" ToolTip="Remote Desktop (NLA, encryption, members) and WinRM" />
+                                <Button x:Name="ButtonServiceSecurity" Content="Service Accounts &amp; Paths" Style="{StaticResource SidebarButton}" ToolTip="Service accounts, unquoted paths, writable binaries" />
+                                <Button x:Name="ButtonAutostart" Content="Autostart Entries" Style="{StaticResource SidebarButton}" ToolTip="Run keys, startup folders, Winlogon, IFEO, WMI consumers" />
+                                <Button x:Name="ButtonAuditPolicy" Content="Audit Policy" Style="{StaticResource SidebarButton}" ToolTip="Effective advanced audit policy compared with a baseline" />
+                                <Button x:Name="ButtonPowerShellSecurity" Content="PowerShell Security" Style="{StaticResource SidebarButton}" ToolTip="Logging, transcription, PowerShell 2.0, execution policy" />
+                                <Button x:Name="ButtonEventLogSettings" Content="Event Log Settings" Style="{StaticResource SidebarButton}" ToolTip="Log size, retention and oldest event" />
+                                <Button x:Name="ButtonBitLocker" Content="BitLocker" Style="{StaticResource SidebarButton}" ToolTip="Volume encryption and key protector types" />
+                                <Button x:Name="ButtonLapsStatus" Content="LAPS Status" Style="{StaticResource SidebarButton}" ToolTip="Windows LAPS and legacy LAPS configuration" />
                             </StackPanel>
                         </Expander>
 
@@ -758,7 +780,7 @@ $script:AuditButtons = @(
         Where-Object { $null -ne $_ }
 )
 # Hilfsfunktionen, die von Audit-Funktionen aufgerufen werden und daher zusätzlich in den Runspace übernommen werden
-$script:AuditHelperFunctions = @("Get-WDSRootPath", "Get-AuditWinEvent")
+$script:AuditHelperFunctions = @("Get-WDSRootPath", "Get-AuditWinEvent", "Get-AuditEventData", "Get-AuditRegistryValue", "Get-AuditLocalGroupMember", "New-AuditCheck")
 
 # ============================================================================
 # UTILITY FUNCTIONS
@@ -858,7 +880,9 @@ function Update-Output {
             try {
                 $DataGridResults.ItemsSource = $null
                 $TotalResultCountText.Text = "0"
-            } catch {}
+            } catch {
+                Write-Verbose $_.Exception.Message
+            }
         }, "Normal")
     }
 }
@@ -901,8 +925,8 @@ function Remove-AuditJob {
     $job = $script:AuditJob
     $script:AuditJob = $null
     if ($null -eq $job) { return }
-    try { $job.PowerShell.Dispose() } catch { }
-    try { $job.Runspace.Dispose() } catch { }
+    try { $job.PowerShell.Dispose() } catch { Write-Verbose $_.Exception.Message }
+    try { $job.Runspace.Dispose() } catch { Write-Verbose $_.Exception.Message }
 }
 
 # Startet eine reine Datensammel-Funktion (Get-*) in einem eigenen Runspace.
@@ -945,8 +969,8 @@ function Start-AuditJob {
         Set-AuditUiBusy $true
         $script:AuditTimer.Start()
     } catch {
-        if ($null -ne $ps) { try { $ps.Dispose() } catch { } }
-        if ($null -ne $runspace) { try { $runspace.Dispose() } catch { } }
+        if ($null -ne $ps) { try { $ps.Dispose() } catch { Write-Verbose $_.Exception.Message } }
+        if ($null -ne $runspace) { try { $runspace.Dispose() } catch { Write-Verbose $_.Exception.Message } }
         $script:AuditJob = $null
         Set-AuditUiBusy $false
         Update-Output @([PSCustomObject]@{"Fehler" = "Audit konnte nicht gestartet werden: $($_.Exception.Message)"})
@@ -1007,8 +1031,8 @@ $script:AuditTimer.Add_Tick({ Complete-AuditJob })
 
 # Bereich (Button-Beschriftung) für Report-Titel und Export-Dateinamen merken; läuft nach dem eigenen Click-Handler des Buttons
 $window.AddHandler([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent, [System.Windows.RoutedEventHandler]{
-    param($eventSender, $eventArgs)
-    $button = $eventArgs.OriginalSource
+    param($s, $e)
+    $button = $e.OriginalSource
     if ($script:AuditButtons -notcontains $button) { return }
     if ($null -ne $script:AuditJob) {
         $script:AuditJob.Title = [string]$button.Content
@@ -1080,16 +1104,18 @@ function Get-HardwareSummary {
 
 function Get-CPUDetails {
     try {
-        $cpu = Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1
-        $data = @(
-            [ordered]@{"Eigenschaft" = "Name"; "Wert" = $cpu.Name},
-            [ordered]@{"Eigenschaft" = "Kerne"; "Wert" = $cpu.NumberOfCores},
-            [ordered]@{"Eigenschaft" = "Logische Prozessoren"; "Wert" = $cpu.NumberOfLogicalProcessors},
-            [ordered]@{"Eigenschaft" = "Geschwindigkeit (GHz)"; "Wert" = "$('{0:N2}' -f ($cpu.MaxClockSpeed / 1000))"},
-            [ordered]@{"Eigenschaft" = "Architektur"; "Wert" = $cpu.Architecture},
-            [ordered]@{"Eigenschaft" = "Cache (KB)"; "Wert" = $cpu.L3CacheSize}
-        )
-        return $data | ForEach-Object { [PSCustomObject]$_ }
+        $architectures = @{ 0 = "x86"; 5 = "ARM"; 9 = "x64"; 12 = "ARM64" }
+        return @(Get-CimInstance Win32_Processor -ErrorAction Stop) | ForEach-Object {
+            [PSCustomObject]@{
+                "Sockel" = $_.SocketDesignation
+                "Name" = $_.Name
+                "Kerne" = $_.NumberOfCores
+                "Logische Prozessoren" = $_.NumberOfLogicalProcessors
+                "Takt GHz" = [Math]::Round($_.MaxClockSpeed / 1000, 2)
+                "Architektur" = if ($architectures.ContainsKey([int]$_.Architecture)) { $architectures[[int]$_.Architecture] } else { [string]$_.Architecture }
+                "L3-Cache KB" = $_.L3CacheSize
+            }
+        }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
     }
@@ -1097,7 +1123,7 @@ function Get-CPUDetails {
 
 function Get-MemoryDetails {
     try {
-        $mem = Get-CimInstance Win32_PhysicalMemory -ErrorAction Stop
+        $mem = @(Get-CimInstance Win32_PhysicalMemory -ErrorAction Stop)
         $data = [System.Collections.Generic.List[object]]::new()
         $data.Add([ordered]@{"Eigenschaft" = "Anzahl Module"; "Wert" = $mem.Count})
         foreach ($m in $mem) {
@@ -1130,9 +1156,9 @@ function Get-StorageSummary {
             }
             $data.Add([ordered]@{
                 "Laufwerk" = $disk.Name
-                "Gesamt(GB)" = $total
-                "Belegt(GB)" = $used
-                "Frei(%)" = $freePercent
+                "Gesamt GB" = $total
+                "Belegt GB" = $used
+                "Frei %" = $freePercent
             })
         }
         return $data | ForEach-Object { [PSCustomObject]$_ }
@@ -1143,16 +1169,16 @@ function Get-StorageSummary {
 
 function Get-NetworkConfiguration {
     try {
-        $config = Get-NetIPConfiguration -ErrorAction Stop
-        $data = [System.Collections.Generic.List[object]]::new()
-        foreach ($cfg in $config) {
-            $data.Add([ordered]@{
-                "Interface" = $cfg.InterfaceAlias
-                "IPv4" = ($cfg.IPv4Address.IPAddress -join ', ')
-                "Gateway" = ($cfg.IPv4DefaultGateway.NextHopAddress -join ', ')
-            })
+        return @(Get-NetIPConfiguration -ErrorAction Stop) | ForEach-Object {
+            [PSCustomObject]@{
+                "Interface" = $_.InterfaceAlias
+                "IPv4" = (@($_.IPv4Address | ForEach-Object { "$($_.IPAddress)/$($_.PrefixLength)" }) -join ', ')
+                "IPv6" = (@($_.IPv6Address | ForEach-Object { "$($_.IPAddress)/$($_.PrefixLength)" }) -join ', ')
+                "Gateway" = (@($_.IPv4DefaultGateway.NextHop) -join ', ')
+                "DNS" = (@($_.DNSServer | ForEach-Object { $_.ServerAddresses }) -join ', ')
+                "DHCP" = [string]$_.NetIPv4Interface.Dhcp
+            }
         }
-        return $data | ForEach-Object { [PSCustomObject]$_ }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
     }
@@ -1163,11 +1189,11 @@ function Get-NetworkAdapters {
         $adapters = Get-NetAdapter -ErrorAction Stop
         $data = [System.Collections.Generic.List[object]]::new()
         foreach ($adapter in $adapters) {
-            $speedGbps = '{0:N2}' -f ($adapter.Speed / 1000000000)
+            $speedGbps = '{0:N2}' -f ([double]$adapter.Speed / 1000000000)
             $data.Add([ordered]@{
                 "Name" = $adapter.Name
                 "Status" = $adapter.Status
-                "Speed(Gbps)" = $speedGbps
+                "Speed Gbps" = $speedGbps
                 "MAC" = $adapter.MacAddress
             })
         }
@@ -1179,17 +1205,31 @@ function Get-NetworkAdapters {
 
 function Get-ActiveConnections {
     try {
-        $connections = Get-NetTCPConnection -State Listen -ErrorAction Stop | Select-Object LocalAddress, LocalPort, OwningProcess -First 50
+        # Prozessliste einmal laden statt einmal je Verbindung
+        $processes = @{}
+        foreach ($process in Get-Process -ErrorAction SilentlyContinue) { $processes[[int]$process.Id] = $process.ProcessName }
         $data = [System.Collections.Generic.List[object]]::new()
-        foreach ($conn in $connections) {
-            $process = Get-Process -Id $conn.OwningProcess -ErrorAction SilentlyContinue
-            $data.Add([ordered]@{
-                "IP:Port" = "$($conn.LocalAddress):$($conn.LocalPort)"
+        foreach ($conn in @(Get-NetTCPConnection -State Listen, Established -ErrorAction Stop | Sort-Object @{ Expression = { [string]$_.State }; Descending = $true }, LocalPort)) {
+            $data.Add([PSCustomObject]@{
+                "Protokoll" = "TCP"
+                "Status" = [string]$conn.State
+                "Lokal" = "$($conn.LocalAddress):$($conn.LocalPort)"
+                "Remote" = if ([string]$conn.State -eq 'Listen') { $null } else { "$($conn.RemoteAddress):$($conn.RemotePort)" }
                 "PID" = $conn.OwningProcess
-                "Process" = $process.ProcessName
+                "Prozess" = $processes[[int]$conn.OwningProcess]
             })
         }
-        return $data | ForEach-Object { [PSCustomObject]$_ }
+        foreach ($endpoint in @(Get-NetUDPEndpoint -ErrorAction SilentlyContinue | Sort-Object LocalPort)) {
+            $data.Add([PSCustomObject]@{
+                "Protokoll" = "UDP"
+                "Status" = "Offen"
+                "Lokal" = "$($endpoint.LocalAddress):$($endpoint.LocalPort)"
+                "Remote" = $null
+                "PID" = $endpoint.OwningProcess
+                "Prozess" = $processes[[int]$endpoint.OwningProcess]
+            })
+        }
+        return $data
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
     }
@@ -1197,20 +1237,33 @@ function Get-ActiveConnections {
 
 function Get-FirewallRules {
     try {
-        $rules = Get-NetFirewallRule -ErrorAction Stop | Where-Object { $_.Enabled -eq 'True' } | Select-Object DisplayName, Direction, Action -First 50
-        if ($null -eq $rules) {
+        # ActiveStore enthält lokale und per Gruppenrichtlinie verteilte Regeln. Filter gesammelt laden: eine Abfrage je Regel dauert Minuten
+        $rules = @(Get-NetFirewallRule -PolicyStore ActiveStore -ErrorAction Stop | Where-Object { [string]$_.Enabled -eq 'True' })
+        if ($rules.Count -eq 0) {
             return @([PSCustomObject]@{"Information" = "Keine aktivierten Firewall-Regeln gefunden"})
         }
-        $data = [System.Collections.Generic.List[object]]::new()
-        foreach ($rule in $rules) {
-            $name = $rule.DisplayName.Substring(0, [Math]::Min(40, $rule.DisplayName.Length))
-            $data.Add([ordered]@{
-                "Name" = $name
-                "Direction" = $rule.Direction
-                "Action" = $rule.Action
-            })
+        $ports = @{}; $programs = @{}; $addresses = @{}
+        foreach ($filter in Get-NetFirewallPortFilter -PolicyStore ActiveStore -ErrorAction SilentlyContinue) { $ports[$filter.InstanceID] = $filter }
+        foreach ($filter in Get-NetFirewallApplicationFilter -PolicyStore ActiveStore -ErrorAction SilentlyContinue) { $programs[$filter.InstanceID] = $filter }
+        foreach ($filter in Get-NetFirewallAddressFilter -PolicyStore ActiveStore -ErrorAction SilentlyContinue) { $addresses[$filter.InstanceID] = $filter }
+        return $rules | Sort-Object @{ Expression = { [string]$_.Direction } }, DisplayName | ForEach-Object {
+            $port = $ports[$_.InstanceID]
+            $program = $programs[$_.InstanceID].Program
+            $remote = @($addresses[$_.InstanceID].RemoteAddress) -join ', '
+            $isOpen = [string]$_.Direction -eq 'Inbound' -and [string]$_.Action -eq 'Allow' -and $remote -eq 'Any' -and $program -eq 'Any' -and "$($port.LocalPort)" -eq 'Any'
+            [PSCustomObject]@{
+                "Name" = $_.DisplayName
+                "Richtung" = [string]$_.Direction
+                "Aktion" = [string]$_.Action
+                "Profil" = [string]$_.Profile
+                "Protokoll" = $port.Protocol
+                "Lokaler Port" = @($port.LocalPort) -join ', '
+                "Remote-Adresse" = $remote
+                "Programm" = $program
+                "Quelle" = [string]$_.PolicyStoreSourceType
+                "Bewertung" = if ($isOpen) { "Prüfen: alle Ports, Programme und Adressen erlaubt" } else { "OK" }
+            }
         }
-        return $data | ForEach-Object { [PSCustomObject]$_ }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
     }
@@ -1218,8 +1271,17 @@ function Get-FirewallRules {
 
 function Get-AutomaticServices {
     try {
-        $services = Get-Service -ErrorAction Stop | Where-Object StartType -eq 'Automatic' | Sort-Object Status, Name | Select-Object -First 50
-        return $services | ForEach-Object { [PSCustomObject]@{"Name" = $_.Name; "Status" = $_.Status; "Display" = $_.DisplayName} }
+        # Verzögerter/ausgelöster Start: Solche Dienste dürfen gestoppt sein und werden deshalb gekennzeichnet
+        return @(Get-CimInstance -ClassName Win32_Service -Filter "StartMode='Auto'" -ErrorAction Stop | Sort-Object State, Name -Descending) | ForEach-Object {
+            $trigger = Test-Path -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Services\$($_.Name)\TriggerInfo"
+            [PSCustomObject]@{
+                "Name" = $_.Name
+                "Status" = $_.State
+                "Display" = $_.DisplayName
+                "Start" = if ($trigger) { "Automatisch (Trigger)" } elseif ($_.DelayedAutoStart) { "Automatisch (verzögert)" } else { "Automatisch" }
+                "Bewertung" = if ($_.State -eq 'Running') { "OK" } elseif ($trigger) { "OK (startet bei Bedarf)" } else { "Prüfen: läuft nicht" }
+            }
+        }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
     }
@@ -1227,7 +1289,7 @@ function Get-AutomaticServices {
 
 function Get-RunningServices {
     try {
-        $services = Get-Service -ErrorAction Stop | Where-Object Status -eq 'Running' | Sort-Object Name | Select-Object -First 50
+        $services = Get-Service -ErrorAction Stop | Where-Object Status -eq 'Running' | Sort-Object Name
         return $services | ForEach-Object { [PSCustomObject]@{"Name" = $_.Name; "Display" = $_.DisplayName} }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
@@ -1236,8 +1298,17 @@ function Get-RunningServices {
 
 function Get-ScheduledTasks {
     try {
-        $tasks = Get-ScheduledTask -ErrorAction Stop | Where-Object State -eq 'Ready' | Select-Object -First 50
-        return $tasks | ForEach-Object { [PSCustomObject]@{"Path" = $_.TaskPath; "Name" = $_.TaskName; "State" = $_.State} }
+        # Ausführendes Konto und Aktion anzeigen; deaktivierte Tasks bleiben sichtbar
+        return @(Get-ScheduledTask -ErrorAction Stop | Sort-Object TaskPath, TaskName) | ForEach-Object {
+            [PSCustomObject]@{
+                "Path" = $_.TaskPath
+                "Name" = $_.TaskName
+                "State" = [string]$_.State
+                "Konto" = if ($_.Principal.UserId) { $_.Principal.UserId } else { $_.Principal.GroupId }
+                "Höchste Rechte" = if ([string]$_.Principal.RunLevel -eq 'Highest') { "Ja" } else { "Nein" }
+                "Aktion" = (@($_.Actions | ForEach-Object { if ($_.Execute) { "$($_.Execute) $($_.Arguments)".Trim() } else { "COM: $($_.ClassId)" } }) -join '; ')
+            }
+        }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
     }
@@ -1262,7 +1333,7 @@ function Get-InstalledPrograms {
         $programs = Get-ItemProperty -Path $uninstallPaths -ErrorAction SilentlyContinue |
             Where-Object { -not [string]::IsNullOrWhiteSpace($_.DisplayName) } |
             Select-Object @{Name='Name';Expression={$_.DisplayName}}, @{Name='Version';Expression={$_.DisplayVersion}}, @{Name='Vendor';Expression={$_.Publisher}} |
-            Sort-Object Name -Unique | Select-Object -First 100
+            Sort-Object Name -Unique
         return $programs | ForEach-Object { [PSCustomObject]@{"Name" = $_.Name; "Version" = $_.Version; "Vendor" = $_.Vendor} }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
@@ -1293,18 +1364,67 @@ function Get-AuditWinEvent {
     }
 }
 
+# Liest die benannten Felder eines Ereignisses (EventData) – unabhängig von der Sprache der Meldung
+function Get-AuditEventData {
+    param([Parameter(Mandatory = $true)]$EventRecord)
+    $fields = @{}
+    foreach ($node in ([xml]$EventRecord.ToXml()).Event.EventData.Data) {
+        if ($node.Name) { $fields[[string]$node.Name] = [string]$node.'#text' }
+    }
+    return $fields
+}
+
+# Registrywert lesen; $null, wenn Schlüssel oder Wert fehlen
+function Get-AuditRegistryValue {
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [Parameter(Mandatory = $true)][string]$Name
+    )
+    $item = Get-ItemProperty -LiteralPath $Path -Name $Name -ErrorAction SilentlyContinue
+    if ($null -eq $item) { return $null }
+    return $item.$Name
+}
+
+# Mitglieder einer lokalen Gruppe über ADSI: Get-LocalGroupMember bricht bei verwaisten SIDs ab und fehlt auf Domänencontrollern
+function Get-AuditLocalGroupMember {
+    param([Parameter(Mandatory = $true)][string]$GroupName)
+    $group = [ADSI]"WinNT://$env:COMPUTERNAME/$GroupName,group"
+    foreach ($member in @($group.psbase.Invoke('Members'))) {
+        $type = $member.GetType()
+        $adsPath = [string]$type.InvokeMember('ADsPath', 'GetProperty', $null, $member, $null)
+        $sidBytes = $type.InvokeMember('objectSid', 'GetProperty', $null, $member, $null)
+        [PSCustomObject]@{
+            "Name"  = ($adsPath -replace '^WinNT://' -replace '/', '\')
+            "Class" = [string]$type.InvokeMember('Class', 'GetProperty', $null, $member, $null)
+            "SID"   = (New-Object System.Security.Principal.SecurityIdentifier([byte[]]$sidBytes, 0)).Value
+        }
+    }
+}
+
+# Einheitliche Zeile für Einstellungs-Audits
+function New-AuditCheck {
+    param([string]$Setting, $Value, [string]$Recommended = '', [string]$Rating = 'Info')
+    [PSCustomObject]@{
+        "Einstellung" = $Setting
+        "Wert"        = if ($null -eq $Value -or [string]$Value -eq '') { "Nicht konfiguriert" } else { [string]$Value }
+        "Empfohlen"   = $Recommended
+        "Bewertung"   = $Rating
+    }
+}
+
 function Get-SystemEvents {
     try {
-        $events = @(Get-AuditWinEvent -FilterHashtable @{LogName='System'; StartTime=(Get-Date).AddDays(-1)} -MaxEvents 50)
+        $events = @(Get-AuditWinEvent -FilterHashtable @{LogName='System'; StartTime=(Get-Date).AddDays(-1)} -MaxEvents 500)
         if ($events.Count -eq 0) {
             return @([PSCustomObject]@{"Information" = "Keine System Events gefunden"})
         }
-        return $events | Select-Object -First 50 | ForEach-Object { 
+        return $events | ForEach-Object {
             [PSCustomObject]@{
                 "Zeit" = $_.TimeCreated
                 "ID" = $_.Id
                 "Level" = $_.LevelDisplayName
-                "Message" = ([string]$_.Message).Substring(0, [Math]::Min(50, ([string]$_.Message).Length))
+                "Quelle" = $_.ProviderName
+                "Message" = ([string]$_.Message -replace '\s+', ' ').Trim()
             } 
         }
     } catch {
@@ -1314,7 +1434,7 @@ function Get-SystemEvents {
 
 function Get-ApplicationEvents {
     try {
-        $events = @(Get-AuditWinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddDays(-1)} -MaxEvents 50)
+        $events = @(Get-AuditWinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddDays(-1)} -MaxEvents 500)
         if ($events.Count -eq 0) {
             return @([PSCustomObject]@{"Information" = "Keine Application Events gefunden"})
         }
@@ -1323,6 +1443,8 @@ function Get-ApplicationEvents {
                 "Zeit" = $_.TimeCreated
                 "ID" = $_.Id
                 "Level" = $_.LevelDisplayName
+                "Quelle" = $_.ProviderName
+                "Message" = ([string]$_.Message -replace '\s+', ' ').Trim()
             } 
         }
     } catch {
@@ -1341,6 +1463,8 @@ function Get-SecurityEvents {
                 "Zeit" = $_.TimeCreated
                 "ID" = $_.Id
                 "Level" = $_.LevelDisplayName
+                "Quelle" = $_.ProviderName
+                "Message" = ([string]$_.Message -replace '\s+', ' ').Trim()
             } 
         }
     } catch {
@@ -1350,15 +1474,28 @@ function Get-SecurityEvents {
 
 function Get-FailedLogons {
     try {
-        $events = @(Get-AuditWinEvent -FilterHashtable @{LogName='Security'; ID=4625} -MaxEvents 50)
+        $events = @(Get-AuditWinEvent -FilterHashtable @{LogName='Security'; ID=4625} -MaxEvents 500)
         if ($events.Count -eq 0) {
             return @([PSCustomObject]@{"Information" = "Keine fehlgeschlagenen Anmeldungen gefunden"})
         }
-        return $events | ForEach-Object { 
+        $reasons = @{
+            '0xc0000064' = 'Benutzer unbekannt'; '0xc000006a' = 'Falsches Kennwort'; '0xc0000234' = 'Konto gesperrt'; '0xc0000072' = 'Konto deaktiviert'
+            '0xc0000071' = 'Kennwort abgelaufen'; '0xc0000193' = 'Konto abgelaufen'; '0xc000006f' = 'Außerhalb der Anmeldezeiten'; '0xc0000070' = 'Arbeitsstation nicht erlaubt'
+            '0xc000015b' = 'Anmeldetyp nicht erlaubt'; '0xc0000224' = 'Kennwortänderung erforderlich'; '0xc0000133' = 'Zeitabweichung zum DC'
+        }
+        return $events | ForEach-Object {
+            $d = Get-AuditEventData -EventRecord $_
+            $code = if ($d['SubStatus'] -and $d['SubStatus'] -ne '0x0') { $d['SubStatus'].ToLower() } else { "$($d['Status'])".ToLower() }
             [PSCustomObject]@{
                 "Zeit" = $_.TimeCreated
-                "Message" = ([string]$_.Message).Substring(0, [Math]::Min(80, ([string]$_.Message).Length))
-            } 
+                "Benutzer" = "$($d['TargetDomainName'])\$($d['TargetUserName'])".Trim('\')
+                "Quell-IP" = $d['IpAddress']
+                "Arbeitsstation" = $d['WorkstationName']
+                "Anmeldetyp" = $d['LogonType']
+                "Grund" = if ($reasons.ContainsKey($code)) { $reasons[$code] } else { $code }
+                "Protokoll" = $d['AuthenticationPackageName']
+                "Prozess" = $d['ProcessName']
+            }
         }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
@@ -1367,15 +1504,14 @@ function Get-FailedLogons {
 
 function Get-AccountLockouts {
     try {
-        $events = @(Get-AuditWinEvent -FilterHashtable @{LogName='Security'; ID=4740} -MaxEvents 50)
+        $events = @(Get-AuditWinEvent -FilterHashtable @{LogName='Security'; ID=4740} -MaxEvents 500)
         if ($events.Count -eq 0) {
-            return @([PSCustomObject]@{"Information" = "Keine Account-Sperren gefunden"})
+            return @([PSCustomObject]@{"Information" = "Keine Account-Sperren gefunden (Domänenkonten: auf dem PDC-Emulator prüfen)"})
         }
-        return $events | ForEach-Object { 
-            [PSCustomObject]@{
-                "Zeit" = $_.TimeCreated
-                "Message" = ([string]$_.Message).Substring(0, [Math]::Min(80, ([string]$_.Message).Length))
-            } 
+        return $events | ForEach-Object {
+            $d = Get-AuditEventData -EventRecord $_
+            # TargetDomainName enthält bei Ereignis 4740 den Namen des auslösenden Computers
+            [PSCustomObject]@{ "Zeit" = $_.TimeCreated; "Gesperrtes Konto" = $d['TargetUserName']; "Auslösender Computer" = $d['TargetDomainName']; "Gemeldet von" = $_.MachineName }
         }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
@@ -1384,20 +1520,20 @@ function Get-AccountLockouts {
 
 function Get-LocalUsers {
     try {
-        $users = Get-LocalUser -ErrorAction Stop
-        if ($null -eq $users) {
-            return @([PSCustomObject]@{"Information" = "Keine lokalen Benutzer gefunden"})
+        if ((Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).ProductType -eq 2) {
+            return @([PSCustomObject]@{"Information" = "Domänencontroller haben keine lokalen Benutzer – siehe Active Directory > User Accounts"})
         }
-        $data = [System.Collections.Generic.List[object]]::new()
-        foreach ($user in $users) {
-            $data.Add([ordered]@{
-                "Name" = $user.Name
-                "Enabled" = if($user.Enabled) {"Ja"} else {"Nein"}
-                "LastLogon" = $user.LastLogon
-                "PwdRequired" = if($user.PasswordRequired) {"Ja"} else {"Nein"}
-            })
+        return @(Get-LocalUser -ErrorAction Stop) | ForEach-Object {
+            [PSCustomObject]@{
+                "Name" = $_.Name
+                "Enabled" = if ($_.Enabled) {"Ja"} else {"Nein"}
+                "Integriert" = switch -Regex ($_.SID.Value) { '-500$' {"Administrator"} '-501$' {"Gast"} default {""} }
+                "LastLogon" = $_.LastLogon
+                "PasswordLastSet" = $_.PasswordLastSet
+                "PwdRequired" = if ($_.PasswordRequired) {"Ja"} else {"Nein"}
+                "PwdExpires" = if ($_.PasswordExpires) { $_.PasswordExpires } else { "Nie" }
+            }
         }
-        return $data | ForEach-Object { [PSCustomObject]$_ }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
     }
@@ -1405,11 +1541,20 @@ function Get-LocalUsers {
 
 function Get-LocalGroups {
     try {
-        $groups = Get-LocalGroup -ErrorAction Stop
-        if ($null -eq $groups) {
-            return @([PSCustomObject]@{"Information" = "Keine lokalen Gruppen gefunden"})
+        # Win32_Group funktioniert auch auf Domänencontrollern (dort: integrierte Gruppen)
+        $groups = @(Get-CimInstance Win32_Group -Filter "LocalAccount=True" -ErrorAction Stop | Sort-Object Name)
+        return $groups | ForEach-Object {
+            $group = $_
+            try {
+                $members = @(Get-AuditLocalGroupMember -GroupName $group.Name)
+                $names = $members.Name -join ', '
+                $count = $members.Count
+            } catch {
+                $names = "Nicht lesbar: $($_.Exception.Message)"
+                $count = $null
+            }
+            [PSCustomObject]@{"Name" = $group.Name; "Anzahl" = $count; "Mitglieder" = $names; "SID" = $group.SID; "Description" = $group.Description}
         }
-        return $groups | ForEach-Object { [PSCustomObject]@{"Name" = $_.Name; "Description" = $_.Description} }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
     }
@@ -1417,16 +1562,19 @@ function Get-LocalGroups {
 
 function Get-PrivilegeAudit {
     try {
-        $events = @(Get-AuditWinEvent -FilterHashtable @{LogName='Security'; ID=4672,4673,4674} -MaxEvents 50)
+        $events = @(Get-AuditWinEvent -FilterHashtable @{LogName='Security'; ID=4672,4673,4674} -MaxEvents 500)
         if ($events.Count -eq 0) {
             return @([PSCustomObject]@{"Information" = "Keine Privilege-Audit Events gefunden"})
         }
-        return $events | ForEach-Object { 
+        return $events | ForEach-Object {
+            $d = Get-AuditEventData -EventRecord $_
             [PSCustomObject]@{
                 "Zeit" = $_.TimeCreated
                 "ID" = $_.Id
-                "Message" = ([string]$_.Message).Substring(0, [Math]::Min(60, ([string]$_.Message).Length))
-            } 
+                "Benutzer" = "$($d['SubjectDomainName'])\$($d['SubjectUserName'])".Trim('\')
+                "Rechte" = ("$($d['PrivilegeList'])" -replace '\s+', ' ').Trim()
+                "Prozess" = $d['ProcessName']
+            }
         }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
@@ -1434,25 +1582,17 @@ function Get-PrivilegeAudit {
 }
 
 # AD Functions (String alt noch umgestellt auf PSObjects)
-function Get-ADDomainControllers {
-    try {
-        $dcs = Get-ADDomainController -Filter * -ErrorAction Stop | Select-Object Name, Site, IPv4Address, OperatingSystem, IsGlobalCatalog, IsReadOnly
-        return $dcs | ForEach-Object { [PSCustomObject]@{"Name" = $_.Name; "Site" = $_.Site; "IP" = $_.IPv4Address; "GC" = $_.IsGlobalCatalog} }
-    } catch {
-        return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
-    }
-}
-
 function Get-ADDomainInfo {
     try {
         $domain = Get-ADDomain -ErrorAction Stop
-        $data = @(
-            [ordered]@{"Property" = "Name"; "Value" = $domain.Name},
-            [ordered]@{"Property" = "NetBIOS"; "Value" = $domain.NetBIOSName},
-            [ordered]@{"Property" = "Mode"; "Value" = $domain.DomainMode},
-            [ordered]@{"Property" = "PDC"; "Value" = $domain.PDCEmulator}
+        return @(
+            [PSCustomObject]@{"Property" = "Name"; "Value" = $domain.DNSRoot},
+            [PSCustomObject]@{"Property" = "NetBIOS"; "Value" = $domain.NetBIOSName},
+            [PSCustomObject]@{"Property" = "Funktionsebene"; "Value" = [string]$domain.DomainMode},
+            [PSCustomObject]@{"Property" = "Domänen-SID"; "Value" = [string]$domain.DomainSID},
+            [PSCustomObject]@{"Property" = "PDC"; "Value" = $domain.PDCEmulator},
+            [PSCustomObject]@{"Property" = "Untergeordnete Domänen"; "Value" = @($domain.ChildDomains) -join ', '}
         )
-        return $data | ForEach-Object { [PSCustomObject]$_ }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
     }
@@ -1460,8 +1600,19 @@ function Get-ADDomainInfo {
 
 function Get-DNSZones {
     try {
-        $zones = Get-DnsServerZone -ErrorAction Stop | Select-Object -First 50
-        return $zones | ForEach-Object { [PSCustomObject]@{"Zone" = $_.ZoneName; "Type" = $_.ZoneType; "DS" = $_.IsDsIntegrated} }
+        return @(Get-DnsServerZone -ErrorAction Stop) | ForEach-Object {
+            $issues = @()
+            if ([string]$_.DynamicUpdate -eq 'NonsecureAndSecure') { $issues += "Unsichere dynamische Updates" }
+            if ([string]$_.SecureSecondaries -eq 'TransferAnyServer') { $issues += "Zonentransfer an jeden Server" }
+            [PSCustomObject]@{
+                "Zone" = $_.ZoneName
+                "Type" = [string]$_.ZoneType
+                "AD-integriert" = $_.IsDsIntegrated
+                "DynamicUpdate" = [string]$_.DynamicUpdate
+                "Zonentransfer" = [string]$_.SecureSecondaries
+                "Bewertung" = if ($issues.Count -gt 0) { "Risiko: " + ($issues -join '; ') } else { "OK" }
+            }
+        }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
     }
@@ -1469,8 +1620,8 @@ function Get-DNSZones {
 
 function Get-FileShares {
     try {
-        $shares = Get-SmbShare -ErrorAction Stop | Select-Object Name, Path, Description, ShareType
-        return $shares | ForEach-Object { [PSCustomObject]@{"Name" = $_.Name; "Path" = $_.Path; "Type" = $_.ShareType} }
+        $shares = Get-SmbShare -ErrorAction Stop | Select-Object Name, Path, Description, ShareType, EncryptData
+        return $shares | ForEach-Object { [PSCustomObject]@{"Name" = $_.Name; "Path" = $_.Path; "Type" = [string]$_.ShareType; "Verschlüsselt" = $_.EncryptData; "Description" = $_.Description} }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
     }
@@ -1516,7 +1667,7 @@ function Get-ADForestInfo {
 
 function Get-ADOUs {
     try {
-        $ous = Get-ADOrganizationalUnit -Filter * -ErrorAction Stop | Select-Object Name, DistinguishedName | Sort-Object Name | Select-Object -First 50
+        $ous = Get-ADOrganizationalUnit -Filter * -ErrorAction Stop | Select-Object Name, DistinguishedName | Sort-Object Name
         return $ous | ForEach-Object { [PSCustomObject]@{"Name" = $_.Name; "DN" = $_.DistinguishedName} }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
@@ -1525,10 +1676,22 @@ function Get-ADOUs {
 
 function Get-ADDomainAdmins {
     try {
-        # Gruppe über well-known RID 512 ermitteln (Name ist sprachabhängig, z.B. "Domänen-Admins")
+        # Gruppe über well-known RID 512 ermitteln (Name ist sprachabhängig, z.B. "Domänen-Admins"); -Recursive löst verschachtelte Gruppen auf
         $domainAdminsSid = "$((Get-ADDomain -ErrorAction Stop).DomainSID.Value)-512"
-        $admins = Get-ADGroupMember -Identity $domainAdminsSid -ErrorAction Stop | Get-ADUser -Properties LastLogonDate, PasswordLastSet, Enabled -ErrorAction SilentlyContinue | Select-Object Name, SamAccountName, Enabled, LastLogonDate
-        return $admins | ForEach-Object { [PSCustomObject]@{"Name" = $_.Name; "Account" = $_.SamAccountName; "Enabled" = $_.Enabled; "LastLogon" = $_.LastLogonDate} }
+        $direct = @(Get-ADGroupMember -Identity $domainAdminsSid -ErrorAction Stop | ForEach-Object { $_.SID.Value })
+        return @(Get-ADGroupMember -Identity $domainAdminsSid -Recursive -ErrorAction Stop) | ForEach-Object {
+            $user = if ($_.objectClass -eq 'user') { Get-ADUser -Identity $_.SID.Value -Properties LastLogonDate, PasswordLastSet, PasswordNeverExpires -ErrorAction SilentlyContinue } else { $null }
+            [PSCustomObject]@{
+                "Name" = $_.Name
+                "Account" = $_.SamAccountName
+                "Typ" = $_.objectClass
+                "Mitgliedschaft" = if ($_.SID.Value -in $direct) { "Direkt" } else { "Über Gruppe" }
+                "Enabled" = $user.Enabled
+                "LastLogon" = $user.LastLogonDate
+                "PasswordLastSet" = $user.PasswordLastSet
+                "PwdNeverExpires" = $user.PasswordNeverExpires
+            }
+        }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
     }
@@ -1536,7 +1699,7 @@ function Get-ADDomainAdmins {
 
 function Get-ADComputers {
     try {
-        $computers = Get-ADComputer -Filter * -Properties OperatingSystem, LastLogonDate -ErrorAction Stop | Select-Object Name, OperatingSystem, LastLogonDate, Enabled | Sort-Object LastLogonDate -Descending | Select-Object -First 50
+        $computers = Get-ADComputer -Filter * -Properties OperatingSystem, LastLogonDate -ErrorAction Stop | Select-Object Name, OperatingSystem, LastLogonDate, Enabled | Sort-Object LastLogonDate -Descending
         return $computers | ForEach-Object { [PSCustomObject]@{"Name" = $_.Name; "OS" = $_.OperatingSystem; "LastLogon" = $_.LastLogonDate; "Enabled" = $_.Enabled} }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
@@ -1545,23 +1708,29 @@ function Get-ADComputers {
 
 function Get-ADReplicationStatus {
     try {
-        $output = repadmin /replsummary 2>&1
         $data = [System.Collections.Generic.List[object]]::new()
-        
-        # Parse der repadmin Ausgabe
-        foreach ($line in $output) {
-            if (-not [string]::IsNullOrWhiteSpace($line) -and $line -match '\S') {
-                $data.Add([ordered]@{
-                    "Information" = $line.Trim()
-                })
+        foreach ($dc in @(Get-ADDomainController -Filter * -ErrorAction Stop)) {
+            try {
+                foreach ($link in @(Get-ADReplicationPartnerMetadata -Target $dc.HostName -Partition * -PartnerType Inbound -ErrorAction Stop)) {
+                    $data.Add([PSCustomObject]@{
+                        "DC" = $dc.Name
+                        "Partner" = if ($link.Partner) { (($link.Partner -split ',')[1] -replace '^CN=') } else { $null }
+                        "Partition" = $link.Partition
+                        "Letzter Erfolg" = $link.LastReplicationSuccess
+                        "Letzter Versuch" = $link.LastReplicationAttempt
+                        "Fehler in Folge" = $link.ConsecutiveReplicationFailures
+                        "Ergebniscode" = $link.LastReplicationResult
+                        "Bewertung" = if ($link.LastReplicationResult -ne 0 -or $link.ConsecutiveReplicationFailures -gt 0) { "Fehler" } elseif ($link.LastReplicationSuccess -lt (Get-Date).AddDays(-1)) { "Prüfen: älter als 24 h" } else { "OK" }
+                    })
+                }
+            } catch {
+                $data.Add([PSCustomObject]@{"DC" = $dc.Name; "Partner" = $null; "Partition" = $null; "Letzter Erfolg" = $null; "Letzter Versuch" = $null; "Fehler in Folge" = $null; "Ergebniscode" = $null; "Bewertung" = "Fehler: $($_.Exception.Message)"})
             }
         }
-        
         if ($data.Count -eq 0) {
-            return @([PSCustomObject]@{"Information" = "Keine Replikationsinformationen verfügbar"})
+            return @([PSCustomObject]@{"Information" = "Keine Replikationspartner (einzelner Domänencontroller)"})
         }
-        
-        return $data | ForEach-Object { [PSCustomObject]$_ }
+        return $data
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
     }
@@ -1569,8 +1738,16 @@ function Get-ADReplicationStatus {
 
 function Get-ADTrusts {
     try {
-        $trusts = Get-ADTrust -Filter * -ErrorAction Stop | Select-Object Name, Direction, TrustType
-        return $trusts | ForEach-Object { [PSCustomObject]@{"Name" = $_.Name; "Direction" = $_.Direction; "Type" = $_.TrustType} }
+        return @(Get-ADTrust -Filter * -ErrorAction Stop) | ForEach-Object {
+            [PSCustomObject]@{
+                "Name" = $_.Name
+                "Direction" = [string]$_.Direction
+                "Type" = [string]$_.TrustType
+                "Gesamtstruktur" = $_.ForestTransitive
+                "Selektive Authentifizierung" = $_.SelectiveAuthentication
+                "SID-Filterung" = $_.SIDFilteringQuarantined
+            }
+        }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
     }
@@ -1674,7 +1851,7 @@ function Get-DHCPConfiguration {
 
 function Get-DHCPv4Scopes {
     try {
-        $scopes = Get-DhcpServerv4Scope -ErrorAction Stop | Select-Object ScopeId, Name, StartRange, EndRange, State | Select-Object -First 50
+        $scopes = Get-DhcpServerv4Scope -ErrorAction Stop | Select-Object ScopeId, Name, StartRange, EndRange, State
         return $scopes | ForEach-Object { [PSCustomObject]@{"ScopeID" = $_.ScopeId; "Name" = $_.Name; "Start" = $_.StartRange; "End" = $_.EndRange; "State" = $_.State} }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
@@ -1683,7 +1860,7 @@ function Get-DHCPv4Scopes {
 
 function Get-DHCPv6Scopes {
     try {
-        $scopes = Get-DhcpServerv6Scope -ErrorAction Stop | Select-Object Prefix, Name, State | Select-Object -First 50
+        $scopes = Get-DhcpServerv6Scope -ErrorAction Stop | Select-Object Prefix, Name, State
         return $scopes | ForEach-Object { [PSCustomObject]@{"Prefix" = $_.Prefix; "Name" = $_.Name; "State" = $_.State} }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
@@ -1695,9 +1872,9 @@ function Get-DHCPReservations {
         $scopes = Get-DhcpServerv4Scope -ErrorAction Stop
         $reservations = [System.Collections.Generic.List[object]]::new()
         foreach ($scope in $scopes) {
-            $reservations.AddRange(@(Get-DhcpServerv4Reservation -ScopeId $scope.ScopeId -ErrorAction SilentlyContinue | Select-Object -First 20))
+            $reservations.AddRange(@(Get-DhcpServerv4Reservation -ScopeId $scope.ScopeId -ErrorAction SilentlyContinue))
         }
-        return $reservations | ForEach-Object { [PSCustomObject]@{"ScopeID" = $_.ScopeId; "IP" = $_.IPAddress; "Name" = $_.Name; "Type" = $_.ReservationType} }
+        return $reservations | ForEach-Object { [PSCustomObject]@{"ScopeID" = $_.ScopeId; "IP" = $_.IPAddress; "Name" = $_.Name; "MAC" = $_.ClientId; "Type" = $_.Type} }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
     }
@@ -1710,8 +1887,8 @@ function Get-DHCPReservations {
 function Get-IISAppPools {
     try {
         Import-Module WebAdministration -ErrorAction Stop
-        $pools = Get-ChildItem IIS:\AppPools -ErrorAction Stop | Select-Object Name, State, ManagedRuntimeVersion
-        return $pools | ForEach-Object { [PSCustomObject]@{"Name" = $_.Name; "State" = $_.State; "Runtime" = $_.ManagedRuntimeVersion} }
+        $pools = Get-ChildItem IIS:\AppPools -ErrorAction Stop | Select-Object Name, State, ManagedRuntimeVersion, @{Name="Identity"; Expression={ if ([string]$_.processModel.identityType -eq "SpecificUser") { $_.processModel.userName } else { [string]$_.processModel.identityType } }}
+        return $pools | ForEach-Object { [PSCustomObject]@{"Name" = $_.Name; "State" = $_.State; "Runtime" = $_.ManagedRuntimeVersion; "Identity" = $_.Identity} }
     } catch {
         return @([PSCustomObject]@{"Fehler" = "IIS: " + $_.Exception.Message})
     }
@@ -1720,12 +1897,22 @@ function Get-IISAppPools {
 function Get-IISBindings {
     try {
         Import-Module WebAdministration -ErrorAction Stop
-        $sites = Get-ChildItem IIS:\Sites -ErrorAction Stop
-        $bindings = [System.Collections.Generic.List[object]]::new()
-        foreach ($site in $sites) {
-            $site.Bindings.Collection | ForEach-Object { $bindings.Add($_) }
+        $data = [System.Collections.Generic.List[object]]::new()
+        foreach ($site in @(Get-ChildItem IIS:\Sites -ErrorAction Stop)) {
+            foreach ($binding in @($site.Bindings.Collection)) {
+                $thumbprint = [string]$binding.certificateHash
+                $cert = if ($thumbprint) { Get-ChildItem -Path "Cert:\LocalMachine\$($binding.certificateStoreName)" -ErrorAction SilentlyContinue | Where-Object { $_.Thumbprint -eq $thumbprint } | Select-Object -First 1 } else { $null }
+                $data.Add([PSCustomObject]@{
+                    "Site" = $site.Name
+                    "Protocol" = $binding.protocol
+                    "Binding" = $binding.bindingInformation
+                    "Zertifikat" = $cert.Subject
+                    "GültigBis" = $cert.NotAfter
+                    "Thumbprint" = $thumbprint
+                })
+            }
         }
-        return $bindings | Select-Object -First 50 | ForEach-Object { [PSCustomObject]@{"Protocol" = $_.Protocol; "IP" = $_.BindingInformation} }
+        return $data
     } catch {
         return @([PSCustomObject]@{"Fehler" = "IIS: " + $_.Exception.Message})
     }
@@ -1738,7 +1925,7 @@ function Get-IISBindings {
 function Get-RDSSessionHosts {
     try {
         # -CollectionName ist Pflichtparameter (ohne ihn blockiert eine Eingabeaufforderung)
-        $hosts = Get-RDSessionCollection -ErrorAction Stop | ForEach-Object { Get-RDSessionHost -CollectionName $_.CollectionName -ErrorAction Stop } | Select-Object SessionHost, NewConnectionAllowed | Select-Object -First 50
+        $hosts = Get-RDSessionCollection -ErrorAction Stop | ForEach-Object { Get-RDSessionHost -CollectionName $_.CollectionName -ErrorAction Stop } | Select-Object SessionHost, NewConnectionAllowed
         return $hosts | ForEach-Object { [PSCustomObject]@{"Host" = $_.SessionHost; "NewConnections" = $_.NewConnectionAllowed} }
     } catch {
         return @([PSCustomObject]@{"Fehler" = "RDS: " + $_.Exception.Message})
@@ -1754,7 +1941,7 @@ function Get-RDSActiveLicensing {
             $licensing = Get-RDLicenseConfiguration -ErrorAction Stop
             $mode = [string]$licensing.Mode
             $licenseServers = @($licensing.LicenseServer | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-        } catch { }
+        } catch { Write-Verbose "Kein Connection Broker: $($_.Exception.Message)" }
         if ($licenseServers.Count -eq 0) { $licenseServers = @($env:COMPUTERNAME) }
 
         # Ausgestellte Lizenzen aus Win32_TSLicenseKeyPack des Lizenzservers (IssuedLicenses bzw. Total - Available)
@@ -1797,7 +1984,7 @@ function Get-RDSActiveLicensing {
 
 function Get-DFSNamespaces {
     try {
-        $namespaces = Get-DfsnRoot -ErrorAction Stop | Select-Object Path, Type, State | Select-Object -First 50
+        $namespaces = Get-DfsnRoot -ErrorAction Stop | Select-Object Path, Type, State
         return $namespaces | ForEach-Object { [PSCustomObject]@{"Path" = $_.Path; "Type" = $_.Type; "State" = $_.State} }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
@@ -1806,7 +1993,7 @@ function Get-DFSNamespaces {
 
 function Get-DFSReplicationGroups {
     try {
-        $groups = Get-DfsReplicationGroup -ErrorAction Stop | Select-Object GroupName, State, Description | Select-Object -First 50
+        $groups = Get-DfsReplicationGroup -ErrorAction Stop | Select-Object GroupName, State, Description
         return $groups | ForEach-Object { [PSCustomObject]@{"Name" = $_.GroupName; "State" = $_.State; "Description" = $_.Description} }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
@@ -1819,7 +2006,7 @@ function Get-DFSReplicationGroups {
 
 function Get-PrintServers {
     try {
-        $printers = Get-Printer -ErrorAction Stop | Select-Object Name, DriverName, Shared, Published | Select-Object -First 50
+        $printers = Get-Printer -ErrorAction Stop | Select-Object Name, DriverName, Shared, Published
         return $printers | ForEach-Object { [PSCustomObject]@{"Name" = $_.Name; "Driver" = $_.DriverName; "Shared" = $_.Shared; "Published" = $_.Published} }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
@@ -1828,7 +2015,7 @@ function Get-PrintServers {
 
 function Get-PrinterDrivers {
     try {
-        $drivers = Get-PrinterDriver -ErrorAction Stop | Select-Object Name, Manufacturer, DriverVersion | Select-Object -First 50
+        $drivers = Get-PrinterDriver -ErrorAction Stop | Select-Object Name, Manufacturer, DriverVersion
         return $drivers | ForEach-Object { [PSCustomObject]@{"Name" = $_.Name; "Vendor" = $_.Manufacturer; "Version" = $_.DriverVersion} }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
@@ -1851,7 +2038,7 @@ function Get-WSUSConfiguration {
 function Get-WSUSComputerTargetGroups {
     try {
         $server = Get-WsusServer -ErrorAction Stop
-        $groups = $server.GetComputerTargetGroups() | Select-Object Name | Select-Object -First 50
+        $groups = $server.GetComputerTargetGroups() | Select-Object Name
         return $groups | ForEach-Object { [PSCustomObject]@{"Group" = $_.Name} }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
@@ -1903,8 +2090,8 @@ function Get-WSUSUpdates {
 
 function Get-HyperVVirtualMachines {
     try {
-        $vms = Get-VM -ErrorAction Stop | Select-Object Name, State, MemoryAssigned, ProcessorCount | Select-Object -First 50
-        return $vms | ForEach-Object { [PSCustomObject]@{"Name" = $_.Name; "State" = $_.State; "RAM(GB)" = [Math]::Round($_.MemoryAssigned / 1GB, 2); "CPUs" = $_.ProcessorCount} }
+        $vms = Get-VM -ErrorAction Stop | Select-Object Name, State, MemoryAssigned, ProcessorCount
+        return $vms | ForEach-Object { [PSCustomObject]@{"Name" = $_.Name; "State" = $_.State; "RAM GB" = [Math]::Round($_.MemoryAssigned / 1GB, 2); "CPUs" = $_.ProcessorCount} }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
     }
@@ -1912,7 +2099,7 @@ function Get-HyperVVirtualMachines {
 
 function Get-HyperVSwitches {
     try {
-        $switches = Get-VMSwitch -ErrorAction Stop | Select-Object Name, SwitchType, NetAdapterInterfaceDescription | Select-Object -First 50
+        $switches = Get-VMSwitch -ErrorAction Stop | Select-Object Name, SwitchType, NetAdapterInterfaceDescription
         return $switches | ForEach-Object { [PSCustomObject]@{"Name" = $_.Name; "Type" = $_.SwitchType; "Adapter" = $_.NetAdapterInterfaceDescription} }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
@@ -1921,7 +2108,7 @@ function Get-HyperVSwitches {
 
 function Get-HyperVSnapshots {
     try {
-        $snapshots = Get-VM -ErrorAction Stop | Get-VMSnapshot -ErrorAction Stop | Select-Object VMName, Name, CreationTime | Select-Object -First 50
+        $snapshots = Get-VM -ErrorAction Stop | Get-VMSnapshot -ErrorAction Stop | Select-Object VMName, Name, CreationTime
         return $snapshots | ForEach-Object { [PSCustomObject]@{"VM" = $_.VMName; "Snapshot" = $_.Name; "Created" = $_.CreationTime} }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
@@ -1981,7 +2168,7 @@ function Get-NPASConfiguration {
 
 function Get-NASClients {
     try {
-        $nasclients = Get-NpsRadiusClient -ErrorAction Stop | Select-Object Name, Address | Select-Object -First 50
+        $nasclients = Get-NpsRadiusClient -ErrorAction Stop | Select-Object Name, Address
         return $nasclients | ForEach-Object { [PSCustomObject]@{"Name" = $_.Name; "IP" = $_.Address} }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
@@ -2023,7 +2210,7 @@ function Get-WDSRootPath {
     $root = $null
     try {
         $root = (Get-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\WDSServer\Providers\WDSTFTP" -Name "RootFolder" -ErrorAction Stop).RootFolder
-    } catch { }
+    } catch { Write-Verbose "WDS-Stammordner nicht konfiguriert: $($_.Exception.Message)" }
     if ([string]::IsNullOrWhiteSpace($root)) { $root = "C:\RemoteInstall" }
     return $root
 }
@@ -2033,8 +2220,8 @@ function Get-WDSBootImages {
         $wdsPath = Join-Path (Get-WDSRootPath) "Boot"
         if (Test-Path -LiteralPath $wdsPath) {
             # Images liegen in Unterordnern (z.B. Boot\x64\Images)
-            $images = Get-ChildItem -Path $wdsPath -Filter "*.wim" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 50
-            return $images | ForEach-Object { [PSCustomObject]@{"Name" = $_.Name; "Size(MB)" = [Math]::Round($_.Length / 1MB, 2)} }
+            $images = Get-ChildItem -Path $wdsPath -Filter "*.wim" -Recurse -ErrorAction SilentlyContinue
+            return $images | ForEach-Object { [PSCustomObject]@{"Name" = $_.Name; "Size MB" = [Math]::Round($_.Length / 1MB, 2)} }
         } else {
             return @([PSCustomObject]@{"Info" = "WDS Boot Images Pfad nicht gefunden"})
         }
@@ -2048,8 +2235,8 @@ function Get-WDSInstallImages {
         $wdsPath = Join-Path (Get-WDSRootPath) "Images"
         if (Test-Path -LiteralPath $wdsPath) {
             # Images liegen in Bildgruppen-Unterordnern
-            $images = Get-ChildItem -Path $wdsPath -Filter "*.wim" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 50
-            return $images | ForEach-Object { [PSCustomObject]@{"Name" = $_.Name; "Size(MB)" = [Math]::Round($_.Length / 1MB, 2)} }
+            $images = Get-ChildItem -Path $wdsPath -Filter "*.wim" -Recurse -ErrorAction SilentlyContinue
+            return $images | ForEach-Object { [PSCustomObject]@{"Name" = $_.Name; "Size MB" = [Math]::Round($_.Length / 1MB, 2)} }
         } else {
             return @([PSCustomObject]@{"Info" = "WDS Install Images Pfad nicht gefunden"})
         }
@@ -2064,13 +2251,24 @@ function Get-WDSInstallImages {
 
 function Get-FileSharePermissions {
     try {
-        $shares = Get-SmbShare -ErrorAction Stop | Select-Object Name | Select-Object -First 20
         $perms = [System.Collections.Generic.List[object]]::new()
-        foreach ($share in $shares) {
-            $sharePerm = Get-SmbShareAccess -Name $share.Name -ErrorAction SilentlyContinue
-            $perms.Add($sharePerm)
+        # Jeder, Authentifizierte Benutzer, Benutzer, Gäste, Anonym, Domänen-Benutzer/-Gäste
+        $broadSids = '^(S-1-1-0|S-1-5-7|S-1-5-11|S-1-5-32-54[56]|S-1-5-21-.+-51[34])$'
+        foreach ($share in @(Get-SmbShare -ErrorAction Stop)) {
+            foreach ($entry in @(Get-SmbShareAccess -Name $share.Name -ErrorAction SilentlyContinue)) {
+                $sid = try { ([System.Security.Principal.NTAccount]$entry.AccountName).Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { [string]$entry.AccountName }
+                $isBroad = $sid -match $broadSids -and [string]$entry.AccessControlType -eq 'Allow'
+                $perms.Add([PSCustomObject]@{
+                    "Share" = $entry.Name
+                    "Path" = $share.Path
+                    "Account" = $entry.AccountName
+                    "Typ" = [string]$entry.AccessControlType
+                    "Access" = [string]$entry.AccessRight
+                    "Bewertung" = if ($isBroad -and [string]$entry.AccessRight -in @('Full', 'Change')) { "Prüfen: Schreibzugriff für alle (NTFS-Rechte entscheiden)" } else { "OK" }
+                })
+            }
         }
-        return $perms | Select-Object -First 100 | ForEach-Object { [PSCustomObject]@{"Share" = $_.Name; "Account" = $_.AccountName; "Access" = $_.AccessRight} }
+        return $perms | Sort-Object @{ Expression = { $_.Bewertung -eq 'OK' } }, Share
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
     }
@@ -2078,8 +2276,15 @@ function Get-FileSharePermissions {
 
 function Get-FileServerQuotas {
     try {
-        $quotas = Get-FsrmQuota -ErrorAction Stop | Select-Object Path, Size, SoftLimit | Select-Object -First 50
-        return $quotas | ForEach-Object { [PSCustomObject]@{"Path" = $_.Path; "Size(MB)" = [Math]::Round($_.Size / 1MB, 2); "SoftLimit" = $_.SoftLimit} }
+        return @(Get-FsrmQuota -ErrorAction Stop) | ForEach-Object {
+            [PSCustomObject]@{
+                "Path" = $_.Path
+                "Size MB" = [Math]::Round($_.Size / 1MB, 2)
+                "Usage MB" = [Math]::Round($_.Usage / 1MB, 2)
+                "Usage %" = if ($_.Size -gt 0) { [Math]::Round(100 * $_.Usage / $_.Size, 1) } else { $null }
+                "SoftLimit" = $_.SoftLimit
+            }
+        }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
     }
@@ -2087,8 +2292,8 @@ function Get-FileServerQuotas {
 
 function Get-ShadowCopies {
     try {
-        $shadows = Get-CimInstance -ClassName Win32_ShadowCopy -ErrorAction Stop | Select-Object VolumeName, InstallDate, ID | Select-Object -First 50
-        return $shadows | ForEach-Object { [PSCustomObject]@{"Volume" = $_.VolumeName; "Date" = $_.InstallDate; "ID" = $_.ID.Substring(0, [Math]::Min(20, $_.ID.Length))} }
+        $shadows = Get-CimInstance -ClassName Win32_ShadowCopy -ErrorAction Stop | Select-Object VolumeName, InstallDate, ID
+        return $shadows | ForEach-Object { [PSCustomObject]@{"Volume" = $_.VolumeName; "Date" = $_.InstallDate; "ID" = $_.ID} }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
     }
@@ -2121,34 +2326,11 @@ function Get-ADDomainControllerExtended {
     }
 }
 
-function Get-ADDomainFunctionalLevel {
-    try {
-        $domain = Get-ADDomain -ErrorAction Stop
-        $forest = Get-ADForest -ErrorAction Stop
-        return @(
-            [PSCustomObject]@{"Property" = "Domain Name"; "Value" = $domain.Name},
-            [PSCustomObject]@{"Property" = "Domain Mode"; "Value" = $domain.DomainMode},
-            [PSCustomObject]@{"Property" = "Forest Name"; "Value" = $forest.Name},
-            [PSCustomObject]@{"Property" = "Forest Mode"; "Value" = $forest.ForestMode}
-        )
-    } catch {
-        return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
-    }
-}
-
-function Get-ADSiteConfiguration {
-    try {
-        $sites = Get-ADReplicationSite -Filter * -ErrorAction Stop | Select-Object Name, Description | Select-Object -First 50
-        return $sites | ForEach-Object { [PSCustomObject]@{"Site" = $_.Name; "Description" = $_.Description} }
-    } catch {
-        return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
-    }
-}
-
 function Get-ADGroupPolicySummary {
     try {
-        $topGPOs = Get-GPO -All -ErrorAction Stop | Select-Object DisplayName, CreationTime | Sort-Object CreationTime -Descending | Select-Object -First 30
-        return $topGPOs | ForEach-Object { [PSCustomObject]@{"Name" = $_.DisplayName; "Created" = $_.CreationTime} }
+        return @(Get-GPO -All -ErrorAction Stop | Sort-Object ModificationTime -Descending) | ForEach-Object {
+            [PSCustomObject]@{"Name" = $_.DisplayName; "Status" = [string]$_.GpoStatus; "Created" = $_.CreationTime; "Modified" = $_.ModificationTime; "Owner" = $_.Owner}
+        }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
     }
@@ -2157,7 +2339,7 @@ function Get-ADGroupPolicySummary {
 function Get-ADClusterInformation {
     try {
         $cluster = Get-Cluster -ErrorAction Stop
-        $nodes = Get-ClusterNode -ErrorAction Stop | Select-Object Name, State | Select-Object -First 50
+        $nodes = Get-ClusterNode -ErrorAction Stop | Select-Object Name, State
         return $nodes | ForEach-Object { [PSCustomObject]@{"Node" = $_.Name; "State" = $_.State; "Cluster" = $cluster.Name} }
     } catch {
         return @([PSCustomObject]@{"Fehler" = "Failover Clustering: " + $_.Exception.Message})
@@ -2210,7 +2392,7 @@ function Get-ADFSMORoles {
 }
 
 function Get-ADGroupAccounts {
-    param([int]$MaxResults = 200)
+    param([int]$MaxResults = 5000)
     try {
         $groups = @(Get-ADGroup -Filter * -Properties Description -ErrorAction Stop | Sort-Object Name | Select-Object -First $MaxResults)
         if ($groups.Count -eq 0) {
@@ -2224,7 +2406,7 @@ function Get-ADGroupAccounts {
 
 function Get-ADServiceAccounts {
     try {
-        $accounts = @(Get-ADServiceAccount -Filter * -Properties Enabled, LastLogonDate, PrincipalsAllowedToRetrieveManagedPassword -ErrorAction Stop | Sort-Object Name | Select-Object -First 200)
+        $accounts = @(Get-ADServiceAccount -Filter * -Properties Enabled, LastLogonDate, PrincipalsAllowedToRetrieveManagedPassword -ErrorAction Stop | Sort-Object Name)
         if ($accounts.Count -eq 0) {
             return @([PSCustomObject]@{"Information" = "Keine verwalteten Dienstkonten (MSA/gMSA) gefunden"})
         }
@@ -2317,7 +2499,7 @@ function Get-ADReplicationSites {
 
 function Get-ADReplicationSubnets {
     try {
-        $subnets = @(Get-ADReplicationSubnet -Filter * -Properties Description, Location -ErrorAction Stop | Sort-Object Name | Select-Object -First 500)
+        $subnets = @(Get-ADReplicationSubnet -Filter * -Properties Description, Location -ErrorAction Stop | Sort-Object Name)
         if ($subnets.Count -eq 0) {
             return @([PSCustomObject]@{"Information" = "Keine Subnetze definiert"})
         }
@@ -2344,7 +2526,7 @@ function Get-ADReplicationSiteLinks {
             [PSCustomObject]@{
                 "SiteLink" = $_.Name
                 "Cost" = $_.Cost
-                "Interval(min)" = $_.ReplicationFrequencyInMinutes
+                "Interval min" = $_.ReplicationFrequencyInMinutes
                 "Sites" = (@($_.SitesIncluded) | ForEach-Object { ($_ -split ',')[0] -replace '^CN=', '' }) -join ", "
                 "Description" = $_.Description
             }
@@ -2356,7 +2538,7 @@ function Get-ADReplicationSiteLinks {
 
 function Get-ADOptionalFeatures {
     try {
-        $features = Get-ADOptionalFeature -Filter * -ErrorAction Stop | Select-Object Name, @{Name='Status';Expression={if($_.EnabledScopes.Count -gt 0) {"Enabled"} else {"Disabled"}}} | Sort-Object Name | Select-Object -First 50
+        $features = Get-ADOptionalFeature -Filter * -ErrorAction Stop | Select-Object Name, @{Name='Status';Expression={if($_.EnabledScopes.Count -gt 0) {"Enabled"} else {"Disabled"}}} | Sort-Object Name
         if ($null -eq $features) {
             return @([PSCustomObject]@{"Information" = "Keine optionalen Features gefunden"})
         }
@@ -2405,12 +2587,16 @@ function Get-ADDCServiceHealth {
 # ============================================================================
 
 function Get-DNSResourceRecords {
-    param([int]$MaxZones = 20, [int]$MaxPerZone = 50)
+    param([int]$MaxPerZone = 2000)
     try {
-        $zones = @(Get-DnsServerZone -ErrorAction Stop | Where-Object { -not $_.IsAutoCreated -and $_.ZoneName -ne "TrustAnchors" } | Select-Object -First $MaxZones)
+        $zones = @(Get-DnsServerZone -ErrorAction Stop | Where-Object { -not $_.IsAutoCreated -and $_.ZoneName -ne "TrustAnchors" })
         $records = [System.Collections.Generic.List[object]]::new()
         foreach ($zone in $zones) {
-            $zoneRecords = Get-DnsServerResourceRecord -ZoneName $zone.ZoneName -ErrorAction SilentlyContinue | Select-Object -First $MaxPerZone
+            $zoneRecords = @(Get-DnsServerResourceRecord -ZoneName $zone.ZoneName -ErrorAction SilentlyContinue | Select-Object -First ($MaxPerZone + 1))
+            if ($zoneRecords.Count -gt $MaxPerZone) {
+                $records.Add([PSCustomObject]@{"Zone" = $zone.ZoneName; "Name" = "… nur die ersten $MaxPerZone Einträge angezeigt"; "Type" = $null; "TTL" = $null; "Data" = $null})
+                $zoneRecords = $zoneRecords[0..($MaxPerZone - 1)]
+            }
             foreach ($rr in $zoneRecords) {
                 # RecordData ist je Typ unterschiedlich (IPv4Address, HostNameAlias, NameServer, ...) – generisch ausgeben
                 $rrData = @($rr.RecordData.CimInstanceProperties | Where-Object { $null -ne $_.Value -and "$($_.Value)" -ne "" } | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join "; "
@@ -2474,7 +2660,7 @@ function Get-DNSServerScavengingSettings {
 function Get-DNSSecSettings {
     try {
         # Es gibt kein Get-DnsServerDnsSec – DNSSEC-Status je Zone über IsSigned, Details über Get-DnsServerDnsSecZoneSetting
-        $zones = @(Get-DnsServerZone -ErrorAction Stop | Where-Object { -not $_.IsAutoCreated -and $_.ZoneType -eq "Primary" -and $_.ZoneName -ne "TrustAnchors" } | Select-Object -First 50)
+        $zones = @(Get-DnsServerZone -ErrorAction Stop | Where-Object { -not $_.IsAutoCreated -and $_.ZoneType -eq "Primary" -and $_.ZoneName -ne "TrustAnchors" })
         if ($zones.Count -eq 0) {
             return @([PSCustomObject]@{"Information" = "Keine primären Zonen gefunden"})
         }
@@ -2502,7 +2688,7 @@ function Get-DNSSecSettings {
 # ============================================================================
 
 function Get-DHCPServerLeases {
-    param([int]$MaxPerScope = 100, [int]$MaxTotal = 1000)
+    param([int]$MaxPerScope = 5000, [int]$MaxTotal = 20000)
     try {
         $scopes = @(Get-DhcpServerv4Scope -ErrorAction Stop)
         $leases = [System.Collections.Generic.List[object]]::new()
@@ -2521,7 +2707,7 @@ function Get-DHCPServerLeases {
 
 function Get-DHCPServerOptions {
     try {
-        $options = Get-DhcpServerv4OptionValue -ErrorAction Stop | Sort-Object OptionId | Select-Object -First 50
+        $options = Get-DhcpServerv4OptionValue -ErrorAction Stop | Sort-Object OptionId
         if ($null -eq $options) {
             return @([PSCustomObject]@{"Information" = "Keine DHCP-Server-Optionen gefunden"})
         }
@@ -2565,7 +2751,7 @@ function Get-DHCPServerAuthorization {
         }
         $localNames = [System.Collections.Generic.List[object]]::new()
         $localNames.Add($env:COMPUTERNAME)
-        try { $localNames.Add([System.Net.Dns]::GetHostEntry([string]::Empty).HostName) } catch { }
+        try { $localNames.Add([System.Net.Dns]::GetHostEntry([string]::Empty).HostName) } catch { Write-Verbose "FQDN nicht ermittelbar: $($_.Exception.Message)" }
         return $servers | ForEach-Object {
             $name = [string]$_.DnsName
             [PSCustomObject]@{
@@ -2581,7 +2767,7 @@ function Get-DHCPServerAuthorization {
 
 function Get-DHCPFailover {
     try {
-        $failover = @(Get-DhcpServerv4Failover -ErrorAction Stop | Select-Object -First 50)
+        $failover = @(Get-DhcpServerv4Failover -ErrorAction Stop)
         if ($failover.Count -eq 0) {
             return @([PSCustomObject]@{"Information" = "Keine DHCP-Failover-Konfiguration gefunden"})
         }
@@ -2759,7 +2945,9 @@ function Export-AuditResultsToHtml {
             # Optional: HTML-Datei im Standard-Browser öffnen
             try {
                 Start-Process $dialog.FileName
-            } catch { }
+            } catch {
+                Write-Verbose $_.Exception.Message
+            }
             
             return $true
         }
@@ -2879,7 +3067,7 @@ $window.FindName("ButtonPrivilegeAudit").Add_Click({
 
 # Active Directory Buttons
 $window.FindName("ButtonADDC").Add_Click({
-    Start-AuditJob -FunctionName "Get-ADDomainControllers" -Status "AD Domain Controller werden geladen..."
+    Start-AuditJob -FunctionName "Get-ADDomainControllerExtended" -Status "AD Domain Controller werden geladen..."
 })
 
 $window.FindName("ButtonADDomain").Add_Click({
@@ -2908,18 +3096,6 @@ $window.FindName("ButtonADReplStatus").Add_Click({
 
 $window.FindName("ButtonADTrusts").Add_Click({
     Start-AuditJob -FunctionName "Get-ADTrusts" -Status "AD Trusts werden geladen..."
-})
-
-$window.FindName("ButtonADDCExtended").Add_Click({
-    Start-AuditJob -FunctionName "Get-ADDomainControllerExtended" -Status "AD DC Extended wird geladen..."
-})
-
-$window.FindName("ButtonADFunctionalLevels").Add_Click({
-    Start-AuditJob -FunctionName "Get-ADDomainFunctionalLevel" -Status "AD Functional Levels werden geladen..."
-})
-
-$window.FindName("ButtonADSites").Add_Click({
-    Start-AuditJob -FunctionName "Get-ADSiteConfiguration" -Status "AD Sites werden geladen..."
 })
 
 $window.FindName("ButtonADGPO").Add_Click({
@@ -3134,7 +3310,7 @@ $window.FindName("ButtonAbout").Add_Click({
     [System.Windows.MessageBox]::Show(
         "$($script:AppName) v$($script:AppVersion) ($($script:AppDate))`n`n" +
         "Windows Server Audit Tool`n`n" +
-        "• 120+ Audit-Befehle in strukturierten Kategorien`n" +
+        "• 115 Audits in strukturierten Kategorien`n" +
         "• Ausführung im Hintergrund (GUI bleibt bedienbar)`n" +
         "• Export als CSV und HTML`n`n" +
         "© PhinIT - www.phinit.de",
@@ -3172,22 +3348,25 @@ $window.FindName("ButtonExportHTML").Add_Click({
 
 function Get-InstalledCertificates {
     try {
-        $certs = Get-ChildItem -Path Cert:\LocalMachine\My -ErrorAction Stop | Select-Object -First 50
-        if ($null -eq $certs) {
-            return @([PSCustomObject]@{"Information" = "Keine Zertifikate gefunden"})
+        return @(Get-ChildItem -Path Cert:\LocalMachine\My -ErrorAction Stop | Sort-Object NotAfter) | ForEach-Object {
+            $keySize = $_.PublicKey.Key.KeySize
+            $issues = @()
+            if ($_.NotAfter -lt (Get-Date)) { $issues += "Abgelaufen" }
+            if ($_.SignatureAlgorithm.FriendlyName -match 'md5|sha1') { $issues += "Schwache Signatur" }
+            if ($_.PublicKey.Oid.Value -eq '1.2.840.113549.1.1.1' -and $keySize -and $keySize -lt 2048) { $issues += "RSA < 2048 Bit" }
+            [PSCustomObject]@{
+                "Subject" = $_.Subject
+                "DNS-Namen" = (@($_.DnsNameList) -join ', ')
+                "Issuer" = $_.Issuer
+                "ValidFrom" = $_.NotBefore
+                "ValidTo" = $_.NotAfter
+                "DaysLeft" = [Math]::Floor(($_.NotAfter - (Get-Date)).TotalDays)
+                "Signatur" = $_.SignatureAlgorithm.FriendlyName
+                "PrivateKey" = $_.HasPrivateKey
+                "Thumbprint" = $_.Thumbprint
+                "Bewertung" = if ($issues.Count -gt 0) { "Risiko: " + ($issues -join '; ') } else { "OK" }
+            }
         }
-        $data = [System.Collections.Generic.List[object]]::new()
-        foreach ($cert in $certs) {
-            $data.Add([ordered]@{
-                "Thumbprint" = $cert.Thumbprint.Substring(0, 16)
-                "Subject" = $cert.Subject
-                "Issuer" = $cert.Issuer
-                "ValidFrom" = $cert.NotBefore
-                "ValidTo" = $cert.NotAfter
-                "DaysLeft" = ($cert.NotAfter - (Get-Date)).Days
-            })
-        }
-        return $data | ForEach-Object { [PSCustomObject]$_ }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
     }
@@ -3195,21 +3374,22 @@ function Get-InstalledCertificates {
 
 function Get-CertificateAuthorities {
     try {
-        $cas = Get-ChildItem -Path Cert:\LocalMachine\Root -ErrorAction Stop | Select-Object -First 50
-        if ($null -eq $cas) {
-            return @([PSCustomObject]@{"Information" = "Keine CAs gefunden"})
+        $stores = [ordered]@{ "Root" = "Stammzertifizierungsstelle"; "CA" = "Zwischenzertifizierungsstelle" }
+        return $stores.Keys | ForEach-Object {
+            $store = $_
+            Get-ChildItem -Path "Cert:\LocalMachine\$store" -ErrorAction Stop | Where-Object { $_ -is [System.Security.Cryptography.X509Certificates.X509Certificate2] } | Sort-Object Subject | ForEach-Object {
+                [PSCustomObject]@{
+                    "Speicher" = $stores[$store]
+                    "CA-Name" = $_.Subject
+                    "Issuer" = $_.Issuer
+                    "ValidFrom" = $_.NotBefore
+                    "ValidTo" = $_.NotAfter
+                    "Thumbprint" = $_.Thumbprint
+                    # Nicht selbstsignierte Zertifikate im Root-Speicher stören die Zertifikatsanmeldung (Schannel)
+                    "Hinweis" = if ($store -eq 'Root' -and $_.Subject -ne $_.Issuer) { "Nicht selbstsigniert – gehört in den Zwischenspeicher" } elseif ($_.NotAfter -lt (Get-Date)) { "Abgelaufen" } else { "" }
+                }
+            }
         }
-        $data = [System.Collections.Generic.List[object]]::new()
-        foreach ($ca in $cas) {
-            $data.Add([ordered]@{
-                "CA-Name" = $ca.Subject
-                "Thumbprint" = $ca.Thumbprint.Substring(0, 16)
-                "ValidFrom" = $ca.NotBefore
-                "ValidTo" = $ca.NotAfter
-                "Issuer" = $ca.Issuer
-            })
-        }
-        return $data | ForEach-Object { [PSCustomObject]$_ }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
     }
@@ -3220,18 +3400,19 @@ function Get-ExpiringCertificates {
         $certs = Get-ChildItem -Path Cert:\LocalMachine\My -ErrorAction Stop
         $expiring = [System.Collections.Generic.List[object]]::new()
         foreach ($cert in $certs) {
-            $daysLeft = ($cert.NotAfter - (Get-Date)).Days
-            if ($daysLeft -le 90 -and $daysLeft -ge 0) {
+            $daysLeft = [int][Math]::Floor(($cert.NotAfter - (Get-Date)).TotalDays)
+            if ($daysLeft -le 90) {
                 $expiring.Add([ordered]@{
                     "Subject" = $cert.Subject
                     "DaysLeft" = $daysLeft
                     "ExpiresOn" = $cert.NotAfter
-                    "Status" = if ($daysLeft -le 30) {"KRITISCH"} else {"WARNUNG"}
+                    "Thumbprint" = $cert.Thumbprint
+                    "Status" = if ($daysLeft -lt 0) {"ABGELAUFEN"} elseif ($daysLeft -le 30) {"KRITISCH"} else {"WARNUNG"}
                 })
             }
         }
         if ($expiring.Count -eq 0) {
-            return @([PSCustomObject]@{"Information" = "Keine ablaufenden Zertifikate in den nächsten 90 Tagen"})
+            return @([PSCustomObject]@{"Information" = "Keine abgelaufenen oder in den nächsten 90 Tagen ablaufenden Zertifikate"})
         }
         return $expiring | ForEach-Object { [PSCustomObject]$_ }
     } catch {
@@ -3334,10 +3515,18 @@ function Get-WindowsDefender {
             return @([PSCustomObject]@{"Information" = "Microsoft Defender nicht verfügbar"})
         }
         $status = Get-MpComputerStatus -ErrorAction SilentlyContinue
+        if ($null -eq $status) {
+            return @(
+                [PSCustomObject]@{"Component" = "Service Status"; "Status" = [string]$defender.Status},
+                [PSCustomObject]@{"Component" = "Details"; "Status" = "Nicht abrufbar (Defender inaktiv, z.B. wegen eines anderen Virenschutzes)"}
+            )
+        }
         $data = @(
             [ordered]@{"Component" = "Service Status"; "Status" = [string]$defender.Status},
             [ordered]@{"Component" = "Antivirus"; "Status" = if ($status.AntivirusEnabled) {"Aktiviert"} else {"Deaktiviert"}},
             [ordered]@{"Component" = "Real-time Protection"; "Status" = if ($status.RealTimeProtectionEnabled) {"Aktiviert"} else {"Deaktiviert"}},
+            [ordered]@{"Component" = "Betriebsmodus"; "Status" = [string]$status.AMRunningMode},
+            [ordered]@{"Component" = "Manipulationsschutz"; "Status" = if ($status.IsTamperProtected) {"Aktiviert"} else {"Deaktiviert"}},
             [ordered]@{"Component" = "Signature Version"; "Status" = $status.AntivirusSignatureVersion},
             [ordered]@{"Component" = "Definitions Update"; "Status" = [string]$status.AntivirusSignatureLastUpdated},
             [ordered]@{"Component" = "Last Quick Scan"; "Status" = [string]$status.QuickScanEndTime},
@@ -3368,6 +3557,640 @@ function Get-UserAccountControl {
             [ordered]@{"Setting" = "Admin-Genehmigungsmodus für integriertes Administratorkonto"; "Status" = if ($uac.FilterAdministratorToken -eq 1) {"Aktiviert"} else {"Deaktiviert"}}
         )
         return $data | ForEach-Object { [PSCustomObject]$_ }
+    } catch {
+        return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
+    }
+}
+
+function Get-LocalAdministrators {
+    try {
+        if ((Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).ProductType -eq 2) {
+            return @([PSCustomObject]@{"Information" = "Domänencontroller haben keine lokalen Gruppen - siehe 'Domain Admins'"})
+        }
+        $groupName = (New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')).Translate([System.Security.Principal.NTAccount]).Value.Split('\')[-1]
+        $localUsers = @{}
+        foreach ($user in @(Get-CimInstance -ClassName Win32_UserAccount -Filter "LocalAccount=True" -ErrorAction SilentlyContinue)) { $localUsers[$user.SID] = $user }
+        return @(Get-AuditLocalGroupMember -GroupName $groupName) | ForEach-Object {
+            $local = $localUsers[$_.SID]
+            $rating = if ($_.SID -like 'S-1-5-21-*-500' -and $null -ne $local) {
+                if ($local.Disabled) { "OK" } else { "Prüfen: integriertes Administratorkonto aktiv" }
+            } elseif ($_.SID -in @('S-1-1-0', 'S-1-5-11', 'S-1-5-32-545') -or $_.SID -match '^S-1-5-21-.*-(513|515)$') {
+                "Risiko: Standardbenutzer sind Administratoren"
+            } elseif ($_.SID -like 'S-1-5-21-*-512') {
+                "OK (Standard bei Domänenmitgliedern)"
+            } elseif ($_.Name -match '^S-1-5-21-') {
+                "Prüfen: verwaiste SID"
+            } else { "Prüfen" }
+            [PSCustomObject]@{
+                "Name"      = $_.Name
+                "Typ"       = if ($_.Class -eq 'Group') { "Gruppe" } else { "Benutzer" }
+                "Herkunft"  = if ($null -ne $local) { "Lokal" } else { "Domäne / integriert" }
+                "Aktiv"     = if ($null -eq $local) { "" } elseif ($local.Disabled) { "Nein" } else { "Ja" }
+                "SID"       = $_.SID
+                "Bewertung" = $rating
+            }
+        }
+    } catch {
+        return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
+    }
+}
+
+function Get-CredentialProtection {
+    try {
+        $lsa = 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa'
+        $winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+        $isDC = (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).ProductType -eq 2
+
+        $value = Get-AuditRegistryValue -Path $lsa -Name 'RunAsPPL'
+        New-AuditCheck "LSA-Schutz (RunAsPPL)" $value "1 oder 2" $(if ($value -in 1, 2) { "OK" } else { "Prüfen" })
+
+        $value = Get-AuditRegistryValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest' -Name 'UseLogonCredential'
+        New-AuditCheck "WDigest-Klartextkennwörter im Speicher" $value "0 oder nicht konfiguriert" $(if ($value -eq 1) { "Risiko" } else { "OK" })
+
+        $value = Get-AuditRegistryValue -Path $lsa -Name 'LmCompatibilityLevel'
+        $level = if ($null -eq $value) { 3 } else { [int]$value }
+        New-AuditCheck "LAN-Manager-Authentifizierungsebene" $(if ($null -eq $value) { "Nicht konfiguriert (Standard 3)" } else { $value }) "5 (nur NTLMv2, LM und NTLM verweigern)" $(if ($level -ge 5) { "OK" } elseif ($level -ge 3) { "Prüfen" } else { "Risiko" })
+
+        $value = Get-AuditRegistryValue -Path $lsa -Name 'NoLMHash'
+        New-AuditCheck "LM-Hash nicht speichern" $value "1 oder nicht konfiguriert" $(if ($null -ne $value -and $value -eq 0) { "Risiko" } else { "OK" })
+
+        $value = Get-AuditRegistryValue -Path $lsa -Name 'RestrictAnonymousSAM'
+        New-AuditCheck "Anonyme Aufzählung von SAM-Konten verhindern" $value "1 oder nicht konfiguriert" $(if ($null -ne $value -and $value -eq 0) { "Risiko" } else { "OK" })
+
+        $value = Get-AuditRegistryValue -Path $lsa -Name 'RestrictAnonymous'
+        New-AuditCheck "Anonyme Aufzählung von Konten und Freigaben verhindern" $value "1" $(if ($value -ge 1) { "OK" } else { "Prüfen" })
+
+        $value = Get-AuditRegistryValue -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -Name 'LocalAccountTokenFilterPolicy'
+        New-AuditCheck "Volle Adminrechte lokaler Konten über das Netzwerk" $value "0 oder nicht konfiguriert" $(if ($value -eq 1) { "Risiko" } else { "OK" })
+
+        $value = Get-AuditRegistryValue -Path $winlogon -Name 'CachedLogonsCount'
+        $cached = if ($null -eq $value) { 10 } else { [int]$value }
+        New-AuditCheck "Zwischengespeicherte Domänenanmeldungen" $cached "höchstens 4" $(if ($cached -le 4 -or $isDC) { "OK" } else { "Prüfen" })
+
+        # Kennwort nur auf Vorhandensein prüfen - der Wert wird nie ausgegeben
+        $autoLogon = [string](Get-AuditRegistryValue -Path $winlogon -Name 'AutoAdminLogon') -eq '1'
+        $hasPassword = -not [string]::IsNullOrEmpty([string](Get-AuditRegistryValue -Path $winlogon -Name 'DefaultPassword'))
+        New-AuditCheck "Automatische Anmeldung" $(if ($autoLogon) { "Aktiviert" } else { "Deaktiviert" }) "Deaktiviert" $(if ($autoLogon) { "Risiko" } else { "OK" })
+        New-AuditCheck "Klartextkennwort in Winlogon (DefaultPassword)" $(if ($hasPassword) { "Vorhanden" } else { "Nicht vorhanden" }) "Nicht vorhanden" $(if ($hasPassword) { "Risiko" } else { "OK" })
+
+        $deviceGuard = Get-CimInstance -Namespace 'root\Microsoft\Windows\DeviceGuard' -ClassName Win32_DeviceGuard -ErrorAction SilentlyContinue
+        if ($null -ne $deviceGuard) {
+            $vbs = $deviceGuard.VirtualizationBasedSecurityStatus -eq 2
+            $credentialGuard = @($deviceGuard.SecurityServicesRunning) -contains 1
+            $hvci = @($deviceGuard.SecurityServicesRunning) -contains 2
+            New-AuditCheck "Virtualisierungsbasierte Sicherheit (VBS)" $(if ($vbs) { "Aktiv" } else { "Nicht aktiv" }) "Aktiv" $(if ($vbs) { "OK" } else { "Prüfen" })
+            if ($isDC) {
+                New-AuditCheck "Credential Guard" $(if ($credentialGuard) { "Aktiv" } else { "Nicht aktiv" }) "Auf Domänencontrollern nicht empfohlen" "Info"
+            } else {
+                New-AuditCheck "Credential Guard" $(if ($credentialGuard) { "Aktiv" } else { "Nicht aktiv" }) "Aktiv" $(if ($credentialGuard) { "OK" } else { "Prüfen" })
+            }
+            New-AuditCheck "Speicherintegrität (HVCI)" $(if ($hvci) { "Aktiv" } else { "Nicht aktiv" }) "Aktiv" $(if ($hvci) { "OK" } else { "Prüfen" })
+        }
+
+        $secureBoot = try { if (Confirm-SecureBootUEFI -ErrorAction Stop) { "Aktiviert" } else { "Deaktiviert" } } catch [System.PlatformNotSupportedException] { "Nicht unterstützt (BIOS)" } catch { "Nicht ermittelbar" }
+        New-AuditCheck "Secure Boot" $secureBoot "Aktiviert" $(if ($secureBoot -eq "Aktiviert") { "OK" } else { "Prüfen" })
+        $tpm = try { Get-Tpm -ErrorAction Stop } catch { $null }
+        New-AuditCheck "TPM" $(if ($null -eq $tpm) { "Nicht ermittelbar" } elseif ($tpm.TpmPresent -and $tpm.TpmReady) { "Bereit" } elseif ($tpm.TpmPresent) { "Vorhanden, nicht bereit" } else { "Nicht vorhanden" }) "Bereit" $(if ($null -ne $tpm -and $tpm.TpmPresent -and $tpm.TpmReady) { "OK" } else { "Prüfen" })
+    } catch {
+        return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
+    }
+}
+
+function Get-SmbSecurity {
+    try {
+        $yesNo = { param($v) if ($v) { "Ja" } else { "Nein" } }
+        $server = Get-SmbServerConfiguration -ErrorAction Stop
+        $client = Get-SmbClientConfiguration -ErrorAction Stop
+        New-AuditCheck "SMBv1 (Server)" (& $yesNo $server.EnableSMB1Protocol) "Nein" $(if ($server.EnableSMB1Protocol) { "Risiko" } else { "OK" })
+        $smb1Client = Get-AuditRegistryValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Services\mrxsmb10' -Name 'Start'
+        $smb1ClientActive = $null -ne $smb1Client -and $smb1Client -ne 4
+        New-AuditCheck "SMBv1 (Client)" (& $yesNo $smb1ClientActive) "Nein" $(if ($smb1ClientActive) { "Risiko" } else { "OK" })
+        New-AuditCheck "SMB 2/3 (Server)" (& $yesNo $server.EnableSMB2Protocol) "Ja" $(if ($server.EnableSMB2Protocol) { "OK" } else { "Prüfen" })
+        New-AuditCheck "Signierung erforderlich (Server)" (& $yesNo $server.RequireSecuritySignature) "Ja" $(if ($server.RequireSecuritySignature) { "OK" } else { "Risiko" })
+        New-AuditCheck "Signierung erforderlich (Client)" (& $yesNo $client.RequireSecuritySignature) "Ja" $(if ($client.RequireSecuritySignature) { "OK" } else { "Prüfen" })
+        New-AuditCheck "Verschlüsselung für alle Freigaben" (& $yesNo $server.EncryptData) "Ja, wenn alle Clients SMB 3 unterstützen" $(if ($server.EncryptData) { "OK" } else { "Info" })
+        New-AuditCheck "Unverschlüsselten Zugriff ablehnen" (& $yesNo $server.RejectUnencryptedAccess) "Ja" $(if ($server.RejectUnencryptedAccess) { "OK" } else { "Info" })
+        New-AuditCheck "Unsichere Gastanmeldungen (Client)" (& $yesNo $client.EnableInsecureGuestLogons) "Nein" $(if ($client.EnableInsecureGuestLogons) { "Risiko" } else { "OK" })
+
+        foreach ($share in @(Get-SmbShare -ErrorAction SilentlyContinue | Where-Object { $_.EncryptData -and -not $_.Special })) {
+            New-AuditCheck "Verschlüsselte Freigabe" $share.Name "" "Info"
+        }
+
+        $llmnr = Get-AuditRegistryValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient' -Name 'EnableMulticast'
+        New-AuditCheck "LLMNR (Namensauflösung per Multicast)" $(if ($null -ne $llmnr -and $llmnr -eq 0) { "Deaktiviert" } else { "Aktiviert" }) "Deaktiviert" $(if ($null -ne $llmnr -and $llmnr -eq 0) { "OK" } else { "Risiko" })
+        foreach ($adapter in @(Get-CimInstance -ClassName Win32_NetworkAdapterConfiguration -Filter "IPEnabled=True" -ErrorAction SilentlyContinue)) {
+            $state = switch ([string]$adapter.TcpipNetbiosOptions) { '1' { "Aktiviert" } '2' { "Deaktiviert" } default { "Standard (DHCP-Einstellung, sonst aktiviert)" } }
+            New-AuditCheck "NetBIOS über TCP/IP: $($adapter.Description)" $state "Deaktiviert" $(if ($state -eq "Deaktiviert") { "OK" } else { "Prüfen" })
+        }
+    } catch {
+        return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
+    }
+}
+
+function Get-TlsSettings {
+    try {
+        $build = [Environment]::OSVersion.Version.Build
+        $base = 'HKLM:\SYSTEM\CurrentControlSet\Control\SecurityProviders\SCHANNEL\Protocols'
+        foreach ($protocol in @('SSL 2.0', 'SSL 3.0', 'TLS 1.0', 'TLS 1.1', 'TLS 1.2', 'TLS 1.3')) {
+            $outdated = $protocol -notin @('TLS 1.2', 'TLS 1.3')
+            # Betriebssystem-Standard ohne Registrywert: SSL seit Server 2016 aus, TLS 1.0/1.1 seit Server 2025 aus, TLS 1.3 ab Server 2022
+            $default = switch ($protocol) {
+                'SSL 2.0' { $false }
+                'SSL 3.0' { $build -lt 14393 }
+                'TLS 1.2' { $true }
+                'TLS 1.3' { $build -ge 20348 }
+                default   { $build -lt 26100 }
+            }
+            foreach ($role in @('Server', 'Client')) {
+                $enabled = Get-AuditRegistryValue -Path "$base\$protocol\$role" -Name 'Enabled'
+                $disabledByDefault = Get-AuditRegistryValue -Path "$base\$protocol\$role" -Name 'DisabledByDefault'
+                $configured = $null -ne $enabled -or $null -ne $disabledByDefault
+                $active = if ($null -ne $enabled) { $enabled -ne 0 } elseif ($null -ne $disabledByDefault) { $disabledByDefault -eq 0 } else { $default }
+                $rating = if ($outdated) { if ($active) { "Risiko" } else { "OK" } } elseif ($active) { "OK" } elseif ($protocol -eq 'TLS 1.3') { "Info" } else { "Risiko" }
+                New-AuditCheck "$protocol ($role)" "$(if ($active) { 'Aktiv' } else { 'Inaktiv' })$(if (-not $configured) { ' (Windows-Standard)' })" $(if ($outdated) { "Inaktiv" } else { "Aktiv" }) $rating
+            }
+        }
+        foreach ($entry in @(
+                @{ Name = '.NET Framework 4 (64 Bit)'; Path = 'HKLM:\SOFTWARE\Microsoft\.NETFramework\v4.0.30319' },
+                @{ Name = '.NET Framework 4 (32 Bit)'; Path = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\.NETFramework\v4.0.30319' })) {
+            foreach ($valueName in @('SchUseStrongCrypto', 'SystemDefaultTlsVersions')) {
+                $value = Get-AuditRegistryValue -Path $entry.Path -Name $valueName
+                New-AuditCheck "$($entry.Name): $valueName" $value "1" $(if ($value -eq 1) { "OK" } elseif ($null -eq $value) { "Info" } else { "Prüfen" })
+            }
+        }
+        if (Get-Command Get-TlsCipherSuite -ErrorAction SilentlyContinue) {
+            foreach ($suite in @(Get-TlsCipherSuite -ErrorAction SilentlyContinue)) {
+                $weak = $suite.Name -match 'RC4|3DES|_DES_|NULL|EXPORT|MD5'
+                $noForwardSecrecy = $suite.Name -match '^TLS_RSA_'
+                New-AuditCheck "Cipher Suite" $suite.Name "ECDHE/DHE mit AES-GCM" $(if ($weak) { "Risiko" } elseif ($noForwardSecrecy) { "Prüfen" } else { "OK" })
+            }
+        }
+    } catch {
+        return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
+    }
+}
+
+function Get-RemoteAccessSecurity {
+    try {
+        $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services'
+        $rdpTcp = 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp'
+        # Gruppenrichtlinie hat Vorrang vor der lokalen Einstellung
+        $read = {
+            param($Name, $Path)
+            $value = Get-AuditRegistryValue -Path $policy -Name $Name
+            if ($null -eq $value) { $value = Get-AuditRegistryValue -Path $Path -Name $Name }
+            $value
+        }
+        $rdpEnabled = (& $read 'fDenyTSConnections' 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server') -eq 0
+        New-AuditCheck "Remotedesktop" $(if ($rdpEnabled) { "Aktiviert" } else { "Deaktiviert" }) "Nur wenn benötigt" "Info"
+        $nla = & $read 'UserAuthentication' $rdpTcp
+        New-AuditCheck "RDP: Authentifizierung auf Netzwerkebene (NLA)" $(if ($nla -eq 1) { "Aktiviert" } else { "Deaktiviert" }) "Aktiviert" $(if ($nla -eq 1) { "OK" } elseif ($rdpEnabled) { "Risiko" } else { "Prüfen" })
+        $layer = & $read 'SecurityLayer' $rdpTcp
+        New-AuditCheck "RDP: Sicherheitsstufe" $(switch ([string]$layer) { '0' { "RDP" } '1' { "Aushandeln" } '2' { "TLS" } default { $layer } }) "TLS" $(switch ([string]$layer) { '2' { "OK" } '0' { "Risiko" } default { "Prüfen" } })
+        $encryption = & $read 'MinEncryptionLevel' $rdpTcp
+        New-AuditCheck "RDP: Verschlüsselungsstufe" $(switch ([string]$encryption) { '1' { "Niedrig" } '2' { "Clientkompatibel" } '3' { "Hoch" } '4' { "FIPS" } default { $encryption } }) "Hoch" $(if ($encryption -ge 3) { "OK" } else { "Prüfen" })
+        New-AuditCheck "RDP: Port" (Get-AuditRegistryValue -Path $rdpTcp -Name 'PortNumber') "" "Info"
+        $idle = Get-AuditRegistryValue -Path $policy -Name 'MaxIdleTime'
+        New-AuditCheck "RDP: Leerlaufzeitlimit" $(if ($idle -gt 0) { "$([math]::Round($idle / 60000)) Minuten" } else { "Kein Limit" }) "Limit gesetzt" $(if ($idle -gt 0) { "OK" } else { "Prüfen" })
+        $restrictedAdmin = Get-AuditRegistryValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' -Name 'DisableRestrictedAdmin'
+        New-AuditCheck "RDP: Restricted Admin / Remote Credential Guard annehmen" $(if ($null -ne $restrictedAdmin -and $restrictedAdmin -eq 0) { "Aktiviert" } else { "Deaktiviert" }) "Abhängig vom Adminkonzept" "Info"
+
+        if ((Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).ProductType -ne 2) {
+            $groupName = (New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-555')).Translate([System.Security.Principal.NTAccount]).Value.Split('\')[-1]
+            foreach ($member in @(Get-AuditLocalGroupMember -GroupName $groupName)) {
+                $broad = $member.SID -in @('S-1-1-0', 'S-1-5-11', 'S-1-5-32-545') -or $member.SID -match '^S-1-5-21-.*-513$'
+                New-AuditCheck "RDP: Mitglied von '$groupName'" $member.Name "Nur benötigte Gruppen" $(if ($broad) { "Risiko" } else { "Prüfen" })
+            }
+        }
+
+        $winrm = Get-Service -Name WinRM -ErrorAction SilentlyContinue
+        New-AuditCheck "WinRM: Dienst" $(if ($null -eq $winrm) { "Nicht vorhanden" } else { [string]$winrm.Status }) "" "Info"
+        # Das Laufwerk WSMan: ist nur bei laufendem Dienst lesbar
+        if ($null -ne $winrm -and [string]$winrm.Status -eq 'Running') {
+            foreach ($check in @(
+                    @{ Name = 'WinRM: Standardauthentifizierung (Dienst)'; Path = 'WSMan:\localhost\Service\Auth\Basic' },
+                    @{ Name = 'WinRM: Unverschlüsselter Datenverkehr (Dienst)'; Path = 'WSMan:\localhost\Service\AllowUnencrypted' },
+                    @{ Name = 'WinRM: CredSSP (Dienst)'; Path = 'WSMan:\localhost\Service\Auth\CredSSP' },
+                    @{ Name = 'WinRM: Unverschlüsselter Datenverkehr (Client)'; Path = 'WSMan:\localhost\Client\AllowUnencrypted' })) {
+                $value = [string](Get-Item -Path $check.Path -ErrorAction SilentlyContinue).Value
+                New-AuditCheck $check.Name $value "false" $(if ($value -eq 'true') { "Risiko" } elseif ($value) { "OK" } else { "Info" })
+            }
+            $trusted = [string](Get-Item -Path 'WSMan:\localhost\Client\TrustedHosts' -ErrorAction SilentlyContinue).Value
+            New-AuditCheck "WinRM: TrustedHosts" $trusted "Nicht konfiguriert" $(if ($trusted -eq '*') { "Risiko" } elseif ($trusted) { "Prüfen" } else { "OK" })
+            foreach ($listener in @(Get-ChildItem -Path 'WSMan:\localhost\Listener' -ErrorAction SilentlyContinue)) {
+                New-AuditCheck "WinRM: Listener" ($listener.Keys -join ', ') "" "Info"
+            }
+        }
+    } catch {
+        return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
+    }
+}
+
+function Get-ServiceSecurity {
+    try {
+        $broadSids = @('S-1-1-0', 'S-1-5-11', 'S-1-5-32-545', 'S-1-5-4')
+        # Schreiben, Anfügen, Löschen, Berechtigungen ändern, Besitz übernehmen, GENERIC_WRITE, GENERIC_ALL
+        $writeMask = 0x2 -bor 0x4 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x40000000 -bor 0x10000000
+        $writable = @{}
+        $order = @{ "Risiko" = 1; "Prüfen" = 2; "OK" = 3 }
+        $rows = foreach ($service in @(Get-CimInstance -ClassName Win32_Service -ErrorAction Stop)) {
+            $path = [string]$service.PathName
+            $executable = if ($path -match '^\s*"([^"]+)"') { $Matches[1] } elseif ($path -match '^\s*(.+?\.exe)(\s|$)') { $Matches[1] } else { $path.Trim() }
+            $findings = @()
+            $rating = "OK"
+
+            $account = [string]$service.StartName
+            $builtIn = $account -eq '' -or $account -eq 'LocalSystem' -or $account -match '^(NT AUTHORITY|NT-AUTORIT.T|NT SERVICE)\\' -or $account.EndsWith('$')
+            if (-not $builtIn) {
+                $findings += "Benutzerkonto als Dienstkonto (besser: gMSA)"
+                $rating = "Prüfen"
+            }
+            if ($path -notmatch '^\s*"' -and $executable -match '\s' -and $executable -match '\.exe$') {
+                $findings += "Dienstpfad mit Leerzeichen ohne Anführungszeichen"
+                $rating = "Risiko"
+            }
+            if ($executable -and -not $writable.ContainsKey($executable)) {
+                $writable[$executable] = $false
+                try {
+                    if (Test-Path -LiteralPath $executable -PathType Leaf) {
+                        $rules = (Get-Acl -LiteralPath $executable -ErrorAction Stop).GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])
+                        $writable[$executable] = @($rules | Where-Object { [string]$_.AccessControlType -eq 'Allow' -and $_.IdentityReference.Value -in $broadSids -and ([int64]$_.FileSystemRights -band $writeMask) -ne 0 }).Count -gt 0
+                    }
+                } catch {
+                    Write-Verbose "Berechtigungen von $executable nicht lesbar: $($_.Exception.Message)"
+                }
+            }
+            if ($executable -and $writable[$executable]) {
+                $findings += "Programmdatei für Standardbenutzer änderbar"
+                $rating = "Risiko"
+            }
+            [PSCustomObject]@{
+                "Name"      = $service.Name
+                "Display"   = $service.DisplayName
+                "Status"    = $service.State
+                "Start"     = $service.StartMode
+                "Konto"     = $account
+                "Pfad"      = $path
+                "Bewertung" = $rating
+                "Befund"    = $findings -join "; "
+            }
+        }
+        return @($rows | Sort-Object @{ Expression = { $order[$_.Bewertung] } }, Name)
+    } catch {
+        return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
+    }
+}
+
+function Get-AutostartEntries {
+    try {
+        $entry = {
+            param($Source, $Name, $Command, $Rating = 'Info')
+            [PSCustomObject]@{ "Quelle" = $Source; "Name" = $Name; "Befehl" = $Command; "Bewertung" = $Rating }
+        }
+        $runKeys = @(
+            'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run', 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce',
+            'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\RunOnce',
+            'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run'
+        )
+        # Angemeldete Benutzer: nur geladene Profile sind lesbar
+        foreach ($hive in @(Get-ChildItem -Path 'Registry::HKEY_USERS' -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -match '^S-1-(5-21|12-1)-[\d-]+$' })) {
+            $runKeys += "Registry::HKEY_USERS\$($hive.PSChildName)\SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
+            $runKeys += "Registry::HKEY_USERS\$($hive.PSChildName)\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce"
+        }
+        foreach ($path in $runKeys) {
+            $key = Get-Item -LiteralPath $path -ErrorAction SilentlyContinue
+            if ($null -eq $key) { continue }
+            foreach ($valueName in $key.GetValueNames()) {
+                $command = [string]$key.GetValue($valueName)
+                if (-not $command) { continue }
+                # Start aus Temp-, Benutzer- oder Netzwerkpfaden bzw. verschleierte Aufrufe sind auffällig
+                $suspicious = $command -match '\\(Temp|AppData|Users\\Public)\\|^\s*"?\\\\|-e(nc|ncodedcommand)?\s+[A-Za-z0-9+/=]{40,}|mshta|regsvr32|https?://'
+                & $entry ($path -replace '^Registry::HKEY_USERS', 'HKU' -replace '^HKLM:', 'HKLM') $valueName $command $(if ($suspicious) { "Prüfen" } else { "Info" })
+            }
+        }
+
+        $folders = @([Environment]::GetFolderPath('CommonStartup'))
+        $folders += @(Get-CimInstance -ClassName Win32_UserProfile -Filter "Special=False" -ErrorAction SilentlyContinue | Where-Object { $_.LocalPath } | ForEach-Object { Join-Path -Path $_.LocalPath -ChildPath 'AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup' })
+        foreach ($folder in $folders) {
+            if (-not $folder) { continue }
+            foreach ($file in @(Get-ChildItem -LiteralPath $folder -File -Force -ErrorAction SilentlyContinue | Where-Object Name -ne 'desktop.ini')) {
+                & $entry $folder $file.Name $file.FullName "Prüfen"
+            }
+        }
+
+        $winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+        $shell = [string](Get-AuditRegistryValue -Path $winlogon -Name 'Shell')
+        & $entry 'Winlogon' 'Shell' $shell $(if ($shell -match '^(explorer\.exe)?$') { "OK" } else { "Risiko" })
+        $userInit = [string](Get-AuditRegistryValue -Path $winlogon -Name 'Userinit')
+        & $entry 'Winlogon' 'Userinit' $userInit $(if ($userInit -match '^([a-z]:\\windows\\system32\\)?userinit\.exe,?\s*$') { "OK" } else { "Risiko" })
+        $windowsKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Windows'
+        $appInit = [string](Get-AuditRegistryValue -Path $windowsKey -Name 'AppInit_DLLs')
+        if ($appInit.Trim()) {
+            & $entry 'AppInit_DLLs' 'AppInit_DLLs' $appInit $(if ((Get-AuditRegistryValue -Path $windowsKey -Name 'LoadAppInit_DLLs') -eq 1) { "Risiko" } else { "Prüfen" })
+        }
+
+        foreach ($key in @(Get-ChildItem -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options' -ErrorAction SilentlyContinue)) {
+            $debugger = [string]$key.GetValue('Debugger')
+            if ($debugger) { & $entry 'Image File Execution Options' $key.PSChildName $debugger "Risiko" }
+        }
+
+        # Dauerhafte WMI-Ereignisabonnements werden häufig für unauffällige Persistenz genutzt
+        foreach ($consumer in @(Get-CimInstance -Namespace 'root\subscription' -ClassName CommandLineEventConsumer -ErrorAction SilentlyContinue)) {
+            & $entry 'WMI (CommandLineEventConsumer)' $consumer.Name "$($consumer.ExecutablePath) $($consumer.CommandLineTemplate)".Trim() "Prüfen"
+        }
+        foreach ($consumer in @(Get-CimInstance -Namespace 'root\subscription' -ClassName ActiveScriptEventConsumer -ErrorAction SilentlyContinue)) {
+            & $entry 'WMI (ActiveScriptEventConsumer)' $consumer.Name $(if ($consumer.ScriptFileName) { $consumer.ScriptFileName } else { "Eingebettetes $($consumer.ScriptingEngine)-Skript" }) "Risiko"
+        }
+    } catch {
+        return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
+    }
+}
+
+function Get-AuditPolicySettings {
+    $file = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ("auditpol_{0}.csv" -f [guid]::NewGuid().ToString('N'))
+    try {
+        # Die Sicherung enthält Zahlenwerte (0-3) und ist damit unabhängig von der Anzeigesprache
+        $output = & auditpol.exe /backup /file:$file 2>&1
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $file)) {
+            return @([PSCustomObject]@{"Fehler" = "Überwachungsrichtlinie nicht lesbar (Administratorrechte erforderlich): $(($output | Out-String).Trim())"})
+        }
+        $isDC = (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).ProductType -eq 2
+        # Empfehlung je Unterkategorie: 1 = Erfolg, 2 = Fehler, 3 = beides
+        $baseline = @{
+            '0CCE9210' = 1; '0CCE9211' = 1; '0CCE9212' = 3; '0CCE9215' = 3; '0CCE9217' = 2; '0CCE921B' = 1; '0CCE921C' = 3
+            '0CCE9227' = 3; '0CCE9228' = 3; '0CCE922B' = 1; '0CCE922F' = 1; '0CCE9230' = 1; '0CCE9235' = 3; '0CCE9237' = 1
+            '0CCE923F' = 3; '0CCE9244' = 2; '0CCE9245' = 3; '0CCE9248' = 1
+        }
+        if ($isDC) {
+            $baseline['0CCE9236'] = 1; $baseline['0CCE923A'] = 1; $baseline['0CCE923B'] = 2
+            $baseline['0CCE923C'] = 1; $baseline['0CCE9240'] = 2; $baseline['0CCE9242'] = 3
+        }
+        $text = @{ 0 = "Keine Überwachung"; 1 = "Erfolg"; 2 = "Fehler"; 3 = "Erfolg und Fehler" }
+        # Spaltentitel sind übersetzt - deshalb Zugriff über die Position
+        $lines = @(Get-Content -LiteralPath $file -ErrorAction Stop | Where-Object { $_.Trim() } | Select-Object -Skip 1)
+        $rows = @($lines | ConvertFrom-Csv -Header 'Computer', 'Target', 'Subcategory', 'Guid', 'Inclusion', 'Exclusion', 'Value')
+        foreach ($row in $rows) {
+            if ([string]$row.Guid -notmatch '^\{?([0-9A-Fa-f]{8})-') { continue }
+            $id = $Matches[1].ToUpperInvariant()
+            $value = 0
+            [void][int]::TryParse([string]$row.Value, [ref]$value)
+            $value = $value -band 3
+            $expected = $baseline[$id]
+            [PSCustomObject]@{
+                "Unterkategorie" = $row.Subcategory
+                "Einstellung"    = $text[$value]
+                "Empfohlen"      = if ($null -ne $expected) { $text[$expected] } else { "" }
+                "Bewertung"      = if ($null -eq $expected) { "Info" } elseif (($value -band $expected) -eq $expected) { "OK" } else { "Prüfen" }
+            }
+        }
+    } catch {
+        return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
+    } finally {
+        Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Get-PowerShellSecurity {
+    try {
+        $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\PowerShell'
+        $value = Get-AuditRegistryValue -Path "$policy\ScriptBlockLogging" -Name 'EnableScriptBlockLogging'
+        New-AuditCheck "Skriptblock-Protokollierung" $value "1" $(if ($value -eq 1) { "OK" } else { "Prüfen" })
+        $value = Get-AuditRegistryValue -Path "$policy\ModuleLogging" -Name 'EnableModuleLogging'
+        New-AuditCheck "Modulprotokollierung" $value "1" $(if ($value -eq 1) { "OK" } else { "Info" })
+        $value = Get-AuditRegistryValue -Path "$policy\Transcription" -Name 'EnableTranscripting'
+        New-AuditCheck "Aufzeichnung (Transcription)" $value "1, mit geschütztem Zielordner" $(if ($value -eq 1) { "OK" } else { "Info" })
+        New-AuditCheck "Zielordner der Aufzeichnung" (Get-AuditRegistryValue -Path "$policy\Transcription" -Name 'OutputDirectory') "" "Info"
+        $value = Get-AuditRegistryValue -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\Audit' -Name 'ProcessCreationIncludeCmdLine_Enabled'
+        New-AuditCheck "Befehlszeile in Ereignis 4688 protokollieren" $value "1" $(if ($value -eq 1) { "OK" } else { "Prüfen" })
+
+        # PowerShell 2.0 umgeht Protokollierung und AMSI
+        $v2 = "Nicht ermittelbar"
+        if (Get-Command Get-WindowsFeature -ErrorAction SilentlyContinue) {
+            $feature = Get-WindowsFeature -Name 'PowerShell-V2' -ErrorAction SilentlyContinue
+            $v2 = if ($null -ne $feature -and $feature.Installed) { "Installiert" } else { "Nicht installiert" }
+        } else {
+            $feature = Get-WindowsOptionalFeature -Online -FeatureName 'MicrosoftWindowsPowerShellV2' -ErrorAction SilentlyContinue
+            $v2 = if ($null -ne $feature -and [string]$feature.State -eq 'Enabled') { "Installiert" } else { "Nicht installiert" }
+        }
+        New-AuditCheck "PowerShell 2.0" $v2 "Nicht installiert" $(if ($v2 -eq "Installiert") { "Risiko" } elseif ($v2 -eq "Nicht installiert") { "OK" } else { "Info" })
+        foreach ($scope in @(Get-ExecutionPolicy -List -ErrorAction Stop | Where-Object { [string]$_.Scope -ne 'Process' })) {
+            $executionPolicy = [string]$scope.ExecutionPolicy
+            New-AuditCheck "Ausführungsrichtlinie: $($scope.Scope)" $executionPolicy "RemoteSigned oder AllSigned" $(if ($executionPolicy -in @('Unrestricted', 'Bypass')) { "Prüfen" } elseif ($executionPolicy -eq 'Undefined') { "Info" } else { "OK" })
+        }
+    } catch {
+        return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
+    }
+}
+
+function Get-EventLogSettings {
+    try {
+        # Mindestgrößen in MB nach Microsoft Security Baseline (Security 192 MB, sonst 32 MB)
+        $logs = [ordered]@{
+            'Security' = 192; 'System' = 32; 'Application' = 32
+            'Microsoft-Windows-PowerShell/Operational' = 32; 'Windows PowerShell' = 0
+            'Microsoft-Windows-Windows Defender/Operational' = 0; 'Microsoft-Windows-TaskScheduler/Operational' = 0
+            'Microsoft-Windows-TerminalServices-LocalSessionManager/Operational' = 0
+            'Directory Service' = 0; 'DFS Replication' = 0; 'DNS Server' = 0
+        }
+        foreach ($name in $logs.Keys) {
+            $log = Get-WinEvent -ListLog $name -ErrorAction SilentlyContinue
+            if ($null -eq $log) { continue }
+            $oldest = Get-WinEvent -LogName $name -Oldest -MaxEvents 1 -ErrorAction SilentlyContinue
+            $sizeMB = [math]::Round($log.MaximumSizeInBytes / 1MB)
+            $minimum = $logs[$name]
+            [PSCustomObject]@{
+                "Protokoll"        = $name
+                "Aktiviert"        = if ($log.IsEnabled) { "Ja" } else { "Nein" }
+                "Maximal MB"  = $sizeMB
+                "Belegt MB"      = [math]::Round($log.FileSize / 1MB, 1)
+                "Aufbewahrung"     = switch ([string]$log.LogMode) { 'Circular' { "Älteste überschreiben" } 'AutoBackup' { "Archivieren" } 'Retain' { "Nicht überschreiben" } default { [string]$log.LogMode } }
+                "Ältestes Ereignis" = if ($null -ne $oldest) { $oldest.TimeCreated } else { $null }
+                "Bewertung"        = if (-not $log.IsEnabled) { if ($minimum -gt 0) { "Prüfen: deaktiviert" } else { "Info" } } elseif ($sizeMB -lt $minimum) { "Prüfen: mindestens $minimum MB" } elseif ([string]$log.LogMode -eq 'Retain') { "Prüfen: volles Protokoll verwirft neue Ereignisse" } else { "OK" }
+            }
+        }
+    } catch {
+        return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
+    }
+}
+
+function Get-BitLockerStatus {
+    try {
+        if ($null -eq (Get-Command Get-BitLockerVolume -ErrorAction SilentlyContinue)) {
+            return @([PSCustomObject]@{"Information" = "BitLocker ist nicht installiert (Feature BitLocker) - die Laufwerke sind nicht mit BitLocker verschlüsselt"})
+        }
+        return @(Get-BitLockerVolume -ErrorAction Stop) | ForEach-Object {
+            $protected = [string]$_.ProtectionStatus -eq 'On'
+            [PSCustomObject]@{
+                "Laufwerk"       = $_.MountPoint
+                "Typ"            = [string]$_.VolumeType
+                "Status"         = [string]$_.VolumeStatus
+                "Verschlüsselt %" = $_.EncryptionPercentage
+                "Methode"        = [string]$_.EncryptionMethod
+                "Schutz"         = if ($protected) { "Aktiv" } else { "Inaktiv" }
+                # Nur die Art der Schlüsselschutzvorrichtung, nie das Wiederherstellungskennwort
+                "Schlüsselschutz" = (@($_.KeyProtector | ForEach-Object { [string]$_.KeyProtectorType } | Select-Object -Unique) -join ", ")
+                "Bewertung"      = if ($protected) { "OK" } elseif ($_.EncryptionPercentage -gt 0) { "Risiko: verschlüsselt, Schutz angehalten" } else { "Prüfen" }
+            }
+        }
+    } catch {
+        return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
+    }
+}
+
+function Get-LapsStatus {
+    try {
+        $isDC = (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).ProductType -eq 2
+        # Reihenfolge = Vorrang: Intune (CSP), Gruppenrichtlinie, lokale Konfiguration
+        $source = $null
+        foreach ($candidate in @(
+                @{ Name = 'Intune (CSP)'; Path = 'HKLM:\SOFTWARE\Microsoft\Policies\LAPS' },
+                @{ Name = 'Gruppenrichtlinie'; Path = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\LAPS' },
+                @{ Name = 'Lokale Konfiguration'; Path = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\LAPS\Config' })) {
+            if ($null -ne (Get-AuditRegistryValue -Path $candidate.Path -Name 'BackupDirectory')) { $source = $candidate; break }
+        }
+        $legacyEnabled = (Get-AuditRegistryValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft Services\AdmPwd' -Name 'AdmPwdEnabled') -eq 1
+        $legacyInstalled = Test-Path -LiteralPath (Join-Path -Path $env:ProgramFiles -ChildPath 'LAPS\CSE\AdmPwd.dll')
+        $active = $false
+        if ($null -ne $source) {
+            $directory = Get-AuditRegistryValue -Path $source.Path -Name 'BackupDirectory'
+            $active = $directory -in 1, 2
+            New-AuditCheck "Windows LAPS: Kennwortsicherung" $(switch ([string]$directory) { '1' { "Entra ID" } '2' { "Active Directory" } default { "Deaktiviert" } }) "Entra ID oder Active Directory" $(if ($active) { "OK" } else { "Risiko" })
+            New-AuditCheck "Windows LAPS: Quelle der Einstellungen" $source.Name "" "Info"
+            $age = Get-AuditRegistryValue -Path $source.Path -Name 'PasswordAgeDays'
+            New-AuditCheck "Windows LAPS: Kennwortalter (Tage)" $(if ($null -eq $age) { "30 (Standard)" } else { $age }) "höchstens 30" $(if ($null -eq $age -or $age -le 30) { "OK" } else { "Prüfen" })
+            $length = Get-AuditRegistryValue -Path $source.Path -Name 'PasswordLength'
+            New-AuditCheck "Windows LAPS: Kennwortlänge" $(if ($null -eq $length) { "14 (Standard)" } else { $length }) "mindestens 14" $(if ($null -eq $length -or $length -ge 14) { "OK" } else { "Prüfen" })
+            if ($directory -eq 2) {
+                $encryption = Get-AuditRegistryValue -Path $source.Path -Name 'ADPasswordEncryptionEnabled'
+                New-AuditCheck "Windows LAPS: Kennwort im AD verschlüsseln" $(if ($null -eq $encryption) { "1 (Standard)" } else { $encryption }) "1" $(if ($null -eq $encryption -or $encryption -eq 1) { "OK" } else { "Risiko" })
+                if ($isDC) {
+                    $dsrm = Get-AuditRegistryValue -Path $source.Path -Name 'ADBackupDSRMPassword'
+                    New-AuditCheck "Windows LAPS: DSRM-Kennwort sichern" $dsrm "1" $(if ($dsrm -eq 1) { "OK" } else { "Prüfen" })
+                }
+            }
+            New-AuditCheck "Windows LAPS: Verwaltetes Konto" $(if ($name = Get-AuditRegistryValue -Path $source.Path -Name 'AdministratorAccountName') { $name } else { "Integriertes Administratorkonto" }) "" "Info"
+        } else {
+            New-AuditCheck "Windows LAPS" "Nicht konfiguriert" "Konfiguriert" $(if ($legacyEnabled -and $legacyInstalled) { "Info" } elseif ($isDC) { "Prüfen" } else { "Risiko" })
+        }
+        New-AuditCheck "Microsoft LAPS (Vorgänger)" $(if ($legacyEnabled -and $legacyInstalled) { "Aktiv" } elseif ($legacyInstalled) { "Installiert, nicht aktiviert" } elseif ($legacyEnabled) { "Richtlinie gesetzt, Erweiterung fehlt" } else { "Nicht vorhanden" }) "Durch Windows LAPS ersetzen" $(if (($legacyInstalled -or $legacyEnabled) -and -not $active) { "Prüfen" } else { "OK" })
+    } catch {
+        return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
+    }
+}
+
+function Get-TimeSynchronization {
+    try {
+        $parameters = 'HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters'
+        $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\W32Time\Parameters'
+        $computer = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop
+        $service = Get-Service -Name W32Time -ErrorAction SilentlyContinue
+        $running = $null -ne $service -and [string]$service.Status -eq 'Running'
+        New-AuditCheck "Windows-Zeitgeber (W32Time)" $(if ($null -eq $service) { "Nicht vorhanden" } else { [string]$service.Status }) "Running" $(if ($running) { "OK" } else { "Risiko" })
+
+        $type = Get-AuditRegistryValue -Path $policy -Name 'Type'
+        if ($null -eq $type) { $type = Get-AuditRegistryValue -Path $parameters -Name 'Type' }
+        $server = Get-AuditRegistryValue -Path $policy -Name 'NtpServer'
+        if ($null -eq $server) { $server = Get-AuditRegistryValue -Path $parameters -Name 'NtpServer' }
+        $isPdc = $computer.DomainRole -eq 5
+        # Domänenmitglieder folgen der Domänenhierarchie, nur der PDC-Emulator braucht eine externe Quelle
+        $rating = if ($type -eq 'NoSync') { "Risiko" } elseif ($isPdc) { if ($type -in @('NTP', 'AllSync')) { "OK" } else { "Risiko" } } elseif ($computer.PartOfDomain) { if ($type -in @('NT5DS', 'AllSync')) { "OK" } else { "Prüfen" } } else { "OK" }
+        New-AuditCheck "Synchronisierungsart" $type $(if ($isPdc) { "NTP (PDC-Emulator mit externer Quelle)" } elseif ($computer.PartOfDomain) { "NT5DS (Domänenhierarchie)" } else { "NTP" }) $rating
+        New-AuditCheck "NTP-Server" $server "" "Info"
+        if ($running) {
+            $current = (& w32tm.exe /query /source 2>&1 | Out-String).Trim()
+            $localClock = $current -match 'Local CMOS Clock|Free-running System Clock'
+            New-AuditCheck "Aktuelle Zeitquelle" $current "Externe Quelle oder Domänencontroller" $(if ($localClock) { "Risiko" } else { "Info" })
+        }
+        $vmic = Get-AuditRegistryValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\TimeProviders\VMICTimeProvider' -Name 'Enabled'
+        if ($computer.DomainRole -ge 4) {
+            New-AuditCheck "Zeitabgleich mit Hyper-V-Host (VMICTimeProvider)" $vmic "0 auf Domänencontrollern" $(if ($vmic -eq 1) { "Prüfen" } else { "OK" })
+        }
+        New-AuditCheck "Zeitzone" ([System.TimeZoneInfo]::Local.DisplayName) "" "Info"
+        New-AuditCheck "Systemzeit" (Get-Date -Format 'dd.MM.yyyy HH:mm:ss') "" "Info"
+    } catch {
+        return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
+    }
+}
+
+function Get-PendingReboot {
+    try {
+        $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
+        $days = [int][math]::Floor(((Get-Date) - $os.LastBootUpTime).TotalDays)
+        New-AuditCheck "Letzter Start" "$($os.LastBootUpTime.ToString('dd.MM.yyyy HH:mm')) (vor $days Tagen)" "Monatlicher Neustart nach Updates" $(if ($days -gt 45) { "Prüfen" } else { "OK" })
+        $computerName = 'HKLM:\SYSTEM\CurrentControlSet\Control\ComputerName'
+        $checks = [ordered]@{
+            "Komponentenspeicher (CBS)" = Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending'
+            "Windows Update" = Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired'
+            "Ausstehende Dateiumbenennungen" = @(Get-AuditRegistryValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -Name 'PendingFileRenameOperations' | Where-Object { $_ }).Count -gt 0
+            "Computerumbenennung" = [string](Get-AuditRegistryValue -Path "$computerName\ActiveComputerName" -Name 'ComputerName') -ne [string](Get-AuditRegistryValue -Path "$computerName\ComputerName" -Name 'ComputerName')
+            "Domänenbeitritt" = $null -ne (Get-AuditRegistryValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Services\Netlogon' -Name 'JoinDomain')
+        }
+        foreach ($name in $checks.Keys) {
+            New-AuditCheck "Neustart erforderlich: $name" $(if ($checks[$name]) { "Ja" } else { "Nein" }) "Nein" $(if ($checks[$name]) { "Prüfen" } else { "OK" })
+        }
+    } catch {
+        return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
+    }
+}
+
+function Get-MissingUpdates {
+    try {
+        $searcher = (New-Object -ComObject Microsoft.Update.Session -ErrorAction Stop).CreateUpdateSearcher()
+        $result = $searcher.Search("IsInstalled=0 and IsHidden=0 and Type='Software'")
+        $rows = for ($i = 0; $i -lt $result.Updates.Count; $i++) {
+            $update = $result.Updates.Item($i)
+            [PSCustomObject]@{
+                "Titel"           = $update.Title
+                "KB"              = (@($update.KBArticleIDs | ForEach-Object { "KB$_" }) -join ", ")
+                "Schweregrad"     = if ($update.MsrcSeverity) { $update.MsrcSeverity } else { "" }
+                "Kategorie"       = (@($update.Categories | ForEach-Object { $_.Name }) -join ", ")
+                "Veröffentlicht"  = $update.LastDeploymentChangeTime
+                "Heruntergeladen" = if ($update.IsDownloaded) { "Ja" } else { "Nein" }
+            }
+        }
+        if (@($rows).Count -eq 0) { return @([PSCustomObject]@{"Information" = "Keine fehlenden Updates gefunden"}) }
+        return @($rows | Sort-Object "Veröffentlicht" -Descending)
+    } catch {
+        return @([PSCustomObject]@{"Fehler" = "Updatesuche fehlgeschlagen: " + $_.Exception.Message})
+    }
+}
+
+function Get-WindowsUpdateSettings {
+    try {
+        $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
+        $useWsus = (Get-AuditRegistryValue -Path "$policy\AU" -Name 'UseWUServer') -eq 1
+        $server = [string](Get-AuditRegistryValue -Path $policy -Name 'WUServer')
+        New-AuditCheck "Updatequelle" $(if ($useWsus) { "WSUS: $server" } else { "Microsoft Update / Windows Update" }) "WSUS nur über HTTPS" $(if ($useWsus -and $server -like 'http://*') { "Risiko" } else { "OK" })
+        if ($useWsus) { New-AuditCheck "WSUS-Zielgruppe" (Get-AuditRegistryValue -Path $policy -Name 'TargetGroup') "" "Info" }
+        $noAuto = (Get-AuditRegistryValue -Path "$policy\AU" -Name 'NoAutoUpdate') -eq 1
+        $option = Get-AuditRegistryValue -Path "$policy\AU" -Name 'AUOptions'
+        $mode = if ($noAuto) { "Deaktiviert" } else {
+            switch ([string]$option) {
+                '2' { "Vor dem Herunterladen benachrichtigen" }
+                '3' { "Herunterladen, vor der Installation benachrichtigen" }
+                '4' { "Automatisch installieren" }
+                '5' { "Lokaler Administrator entscheidet" }
+                '7' { "Herunterladen, über Neustart benachrichtigen" }
+                default { "Nicht konfiguriert (Windows-Standard)" }
+            }
+        }
+        New-AuditCheck "Automatische Updates" $mode "Definierter Patch-Prozess" $(if ($noAuto) { "Prüfen" } else { "Info" })
+        $service = Get-CimInstance -ClassName Win32_Service -Filter "Name='wuauserv'" -ErrorAction SilentlyContinue
+        New-AuditCheck "Dienst Windows Update" $(if ($null -eq $service) { "Nicht vorhanden" } else { "$($service.State), Start: $($service.StartMode)" }) "Nicht deaktiviert" $(if ($null -eq $service -or $service.StartMode -eq 'Disabled') { "Risiko" } else { "OK" })
+        try {
+            $results = (New-Object -ComObject Microsoft.Update.AutoUpdate -ErrorAction Stop).Results
+            foreach ($item in @(@{ Name = 'Letzte erfolgreiche Suche'; Date = $results.LastSearchSuccessDate; Days = 7 }, @{ Name = 'Letzte erfolgreiche Installation'; Date = $results.LastInstallationSuccessDate; Days = 45 })) {
+                if ($null -eq $item.Date -or ([datetime]$item.Date).Year -lt 2000) {
+                    New-AuditCheck $item.Name "Nie" "höchstens $($item.Days) Tage alt" "Prüfen"
+                } else {
+                    # Der Windows Update-Agent liefert UTC
+                    $date = [datetime]::SpecifyKind([datetime]$item.Date, [DateTimeKind]::Utc).ToLocalTime()
+                    New-AuditCheck $item.Name $date.ToString('dd.MM.yyyy HH:mm') "höchstens $($item.Days) Tage alt" $(if (((Get-Date) - $date).TotalDays -gt $item.Days) { "Prüfen" } else { "OK" })
+                }
+            }
+        } catch {
+            New-AuditCheck "Letzte Suche / Installation" "Nicht ermittelbar" "" "Info"
+        }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
     }
@@ -3523,11 +4346,76 @@ $window.FindName("ButtonSharePoint").Add_Click({
     Start-AuditJob -FunctionName "Get-SharePointInfo" -Status "SharePoint Dienste werden geladen..."
 })
 
+# Security Baseline, Zeit, Neustart und Updates
+$window.FindName("ButtonLocalAdmins").Add_Click({
+    Start-AuditJob -FunctionName "Get-LocalAdministrators" -Status "Lokale Administratoren werden geladen..."
+})
+
+$window.FindName("ButtonCredentialProtection").Add_Click({
+    Start-AuditJob -FunctionName "Get-CredentialProtection" -Status "Schutz von Anmeldedaten wird geladen..."
+})
+
+$window.FindName("ButtonSmbSecurity").Add_Click({
+    Start-AuditJob -FunctionName "Get-SmbSecurity" -Status "SMB-Einstellungen werden geladen..."
+})
+
+$window.FindName("ButtonTlsSettings").Add_Click({
+    Start-AuditJob -FunctionName "Get-TlsSettings" -Status "TLS-Einstellungen werden geladen..."
+})
+
+$window.FindName("ButtonRemoteAccess").Add_Click({
+    Start-AuditJob -FunctionName "Get-RemoteAccessSecurity" -Status "RDP- und WinRM-Einstellungen werden geladen..."
+})
+
+$window.FindName("ButtonServiceSecurity").Add_Click({
+    Start-AuditJob -FunctionName "Get-ServiceSecurity" -Status "Dienstkonten und Pfade werden geladen..."
+})
+
+$window.FindName("ButtonAutostart").Add_Click({
+    Start-AuditJob -FunctionName "Get-AutostartEntries" -Status "Autostart-Einträge werden geladen..."
+})
+
+$window.FindName("ButtonAuditPolicy").Add_Click({
+    Start-AuditJob -FunctionName "Get-AuditPolicySettings" -Status "Überwachungsrichtlinie wird geladen..."
+})
+
+$window.FindName("ButtonPowerShellSecurity").Add_Click({
+    Start-AuditJob -FunctionName "Get-PowerShellSecurity" -Status "PowerShell-Einstellungen werden geladen..."
+})
+
+$window.FindName("ButtonEventLogSettings").Add_Click({
+    Start-AuditJob -FunctionName "Get-EventLogSettings" -Status "Ereignisprotokoll-Einstellungen werden geladen..."
+})
+
+$window.FindName("ButtonBitLocker").Add_Click({
+    Start-AuditJob -FunctionName "Get-BitLockerStatus" -Status "BitLocker-Status wird geladen..."
+})
+
+$window.FindName("ButtonLapsStatus").Add_Click({
+    Start-AuditJob -FunctionName "Get-LapsStatus" -Status "LAPS-Status wird geladen..."
+})
+
+$window.FindName("ButtonTimeSync").Add_Click({
+    Start-AuditJob -FunctionName "Get-TimeSynchronization" -Status "Zeitsynchronisierung wird geladen..."
+})
+
+$window.FindName("ButtonPendingReboot").Add_Click({
+    Start-AuditJob -FunctionName "Get-PendingReboot" -Status "Ausstehender Neustart wird geladen..."
+})
+
+$window.FindName("ButtonMissingUpdates").Add_Click({
+    Start-AuditJob -FunctionName "Get-MissingUpdates" -Status "Fehlende Updates werden geladen..."
+})
+
+$window.FindName("ButtonUpdateSettings").Add_Click({
+    Start-AuditJob -FunctionName "Get-WindowsUpdateSettings" -Status "Windows-Update-Einstellungen werden geladen..."
+})
+
 # Beim Schließen laufenden Hintergrund-Audit abbrechen
 $window.Add_Closing({
     $script:AuditTimer.Stop()
     if ($null -ne $script:AuditJob) {
-        try { [void]$script:AuditJob.PowerShell.BeginStop($null, $null) } catch { }
+        try { [void]$script:AuditJob.PowerShell.BeginStop($null, $null) } catch { Write-Verbose $_.Exception.Message }
     }
 })
 

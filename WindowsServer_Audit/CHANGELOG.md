@@ -9,6 +9,37 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Ve
 > README rekonstruiert. Das Datum stammt aus dem jeweiligen Skriptstand (Header bzw. Fußzeile); war dort keines hinterlegt, ist der
 > Zeitraum über die benachbarten datierten Stände eingegrenzt.
 
+## [0.5.0] – 30.12.2026
+
+Pull Request: [#5](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/5) – dritte Audit-Runde: Sicherheit, Fehler, fehlende und überflüssige Reports.
+
+### Hinzugefügt
+- Neuer Bereich **Security Baseline** mit 12 Reports: Local Administrators, Credential Protection (LSA-Schutz, WDigest, NTLM, Credential Guard, AutoLogon), SMB & Legacy Protocols, TLS / SChannel, RDP & WinRM Security, Service Accounts & Paths (u. a. Pfade ohne Anführungszeichen), Autostart Entries (Run-Schlüssel, Winlogon, IFEO, WMI-Abonnements), Audit Policy, PowerShell Security, Event Log Settings, BitLocker, LAPS Status.
+- Time Synchronization, Pending Reboot, Missing Updates und Windows Update Settings.
+- Spalte „Bewertung“ in mehreren Reports, u. a. Automatic Services, DNS Zones, Share Permissions, Zertifikate.
+
+### Geändert
+- Active Connections zeigt Listener, bestehende Verbindungen und UDP mit Prozess; Firewall Rules Ports, Programme, Profile und Herkunft (GPO/lokal); Scheduled Tasks Konto, Rechte und Aktion.
+- Failed Logon Attempts, Account Lockouts und Privilege Use Audit zeigen Benutzer, Quelle und Grund in eigenen Spalten statt des Rohtextes.
+- Domain Admins löst verschachtelte Gruppen auf; Local Groups zeigt die Mitglieder; Replication Status und Trust Relationships sind strukturiert.
+- IP Configuration mit IPv6, DNS und DHCP; SSL Bindings mit Website und Zertifikat; Application Pools mit Identität; Defender mit Tamper Protection und Modus.
+- Spaltennamen ohne Klammern und Punkte (z. B. „Gesamt GB“), damit die Werte in der Tabelle erscheinen.
+
+### Behoben
+- Reports brachen ohne Hinweis nach 20, 30, 50 oder 100 Einträgen ab; die Listen sind jetzt vollständig (Ereignisse: bis zu 500 mit vollständiger Meldung).
+- Berichte und Zählungen mit genau einem Treffer.
+- Fehler einzelner Abfragen wurden verschluckt und werden jetzt angezeigt.
+- Zertifikate: Zwischenzertifizierungsstellen und bereits abgelaufene Zertifikate fehlten.
+
+### Entfernt
+- Functional Levels (in Domain/Forest Info enthalten), Sites & Subnets (Replication Sites/Subnets) und die doppelte DC-Übersicht (Domain Controllers zeigt den ausführlichen Report).
+
+### Sicherheit
+- Gespeicherte AutoLogon-Kennwörter und BitLocker-Wiederherstellungskennwörter werden nur gemeldet, nie angezeigt oder exportiert.
+
+### Dokumentation
+- README: nicht vorhandene Funktionen entfernt (u. a. DRAW.IO-Export, Blacklist-Prüfung, AD FS, AD RMS, HGS), Report-Übersicht neu.
+
 ## [0.4.6] – 30.12.2026
 
 Pull Request: [#1](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/1) – Export-Dateinamen einheitlich nach Bereich.

@@ -10,9 +10,9 @@
   "DNS Monitoring": {
     "Protocol": "DNS",
     "Direction": "Beide",
-    "Category": "Monitoring",
+    "Category": "Network Services",
     "NetworkType": "Alle Netzwerke",
-    "TCPUDPType": "Nur UDP",
+    "TCPUDPType": "TCP + UDP",
     "ProcessInfo": true
   },
   "Datenbank-Monitor": {
@@ -50,9 +50,9 @@
   "Security-Audit": {
     "Protocol": "Alle",
     "Direction": "Beide",
-    "Category": "Alle Kategorien",
-    "NetworkType": "Nur Public",
-    "TCPUDPType": "Nur TCP",
+    "Category": "Remote Access",
+    "NetworkType": "Alle Netzwerke",
+    "TCPUDPType": "TCP + UDP",
     "ProcessInfo": true
   }
 }

@@ -8,6 +8,27 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Ve
 > abgelegten Skriptständen und der README rekonstruiert. Diese Skriptstände enthielten keine Datumsangaben; angegeben ist daher das
 > Datum des Repository-Imports (19.01.2026), an dem alle Stände gemeinsam eingecheckt wurden.
 
+## [0.1.0] – 30.12.2026
+
+Pull Request: [#5](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/5) – dritte Audit-Runde.
+
+### Hinzugefügt
+- **CSV-Export** für Live-Ansicht und Aufzeichnung (Semikolon, Dateiname nach Bereich, Schutz vor Formel-Injection).
+- Kategorie **Network Services** für DNS, DHCP, RADIUS und TACACS+ (bisher „Sonstige“).
+
+### Geändert
+- Preset „Security-Audit“ zeigt Fernzugriffe (Kategorie „Remote Access“); bisher entsprach es fast „Externe Verbindungen“. Gilt für neu angelegte Preset-Dateien.
+
+### Behoben
+- Preset „DNS Monitoring“ lieferte immer eine leere Liste; bereits gespeicherte Presets werden beim Laden korrigiert.
+- Ports mehrerer Dienste (z. B. 445, 5985) wechselten zwischen Programmstarts die Kategorie.
+- Gelöschte Standard-Presets erschienen beim nächsten Start wieder.
+- Private IPv6-Adressen: vollständiger Link-Local-Bereich (`fe80::/10`); öffentliche Adressen, die mit `::1` beginnen, galten als Loopback.
+- Fehler beim Speichern der HTML-Reports wurden trotz Erfolgsmeldung nicht angezeigt.
+
+### Performance
+- Hostnamen werden parallel aufgelöst; die Oberfläche wartet insgesamt höchstens 1,5 s statt bis zu 1 s je Adresse. Spätere Antworten erscheinen bei der nächsten Aktualisierung.
+
 ## [0.0.9] – 30.12.2026
 
 Pull Request: [#1](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/1) – Export-Dateinamen einheitlich nach Bereich.

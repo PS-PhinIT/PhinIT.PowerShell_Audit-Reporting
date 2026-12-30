@@ -1,4 +1,4 @@
-﻿# Connections_Audit.ps1 - Version 0.0.9 (Versionshistorie: siehe CHANGELOG.md)
+﻿# Connections_Audit.ps1 - Version 0.1.0 (Versionshistorie: siehe CHANGELOG.md)
 # Advanced Network Connections Monitor with WPF GUI - Admin Edition
 # Filter-Presets (presets.json) | Lazy Loading + Recording + Color-Coded Categories
 # Performance: 80-90% schneller beim Start durch Lazy Loading
@@ -6,14 +6,14 @@
 
 # Name, Version und Stand zentral – werden in Fenstertitel, Kopf-/Fußzeile, Info-Dialog, Log und HTML-Reports verwendet
 $script:AppName    = 'Connections_Audit'
-$script:AppVersion = '0.0.9'
+$script:AppVersion = '0.1.0'
 $script:AppDate    = '30.12.2026'
 
 # ===== Optional Logging System =====
 $Global:LoggingEnabled = $false  # Set to $true to enable logging to file
 $Global:LogFile = $null  # wird nach Ermittlung von $script:ScriptRoot gesetzt
 
-function Write-Log {
+function Write-AuditLog {
     param([string]$Message)
     if ($Global:LoggingEnabled -and $Global:LogFile) {
         $timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
@@ -48,7 +48,7 @@ if (-not $script:ScriptRoot) {
 }
 
 $Global:LogFile = Join-Path -Path $script:ScriptRoot -ChildPath "Connections_Audit.log"
-Write-Log "Script started: Connections_Audit.ps1 (v$($script:AppVersion))"
+Write-AuditLog "Script started: Connections_Audit.ps1 (v$($script:AppVersion))"
 
 Add-Type -AssemblyName PresentationFramework
 Add-Type -AssemblyName PresentationCore
@@ -56,7 +56,7 @@ Add-Type -AssemblyName WindowsBase
 # System.Windows.Forms wird bereits oben (EnableVisualStyles) geladen
 Add-Type -AssemblyName Microsoft.VisualBasic  # für [Microsoft.VisualBasic.Interaction]::InputBox (Preset speichern)
 
-Write-Log "Assemblies loaded successfully"
+Write-AuditLog "Assemblies loaded successfully"
 
 # XAML: einheitliche PhinIT-Oberfläche (Vorlage: ActiveDirectory_Audit)
 $xamlContent = @"
@@ -259,6 +259,9 @@ $xamlContent = @"
                 <DataTrigger Binding="{Binding CategoryColor}" Value="FileServices">
                     <Setter Property="Background" Value="#FFFDE7" />
                 </DataTrigger>
+                <DataTrigger Binding="{Binding CategoryColor}" Value="Network">
+                    <Setter Property="Background" Value="#E0F7FA" />
+                </DataTrigger>
                 <DataTrigger Binding="{Binding CategoryColor}" Value="Monitoring">
                     <Setter Property="Background" Value="#F5F5F5" />
                 </DataTrigger>
@@ -358,6 +361,7 @@ $xamlContent = @"
                                 <Button x:Name="btnRefresh" Margin="0,0,0,8" HorizontalAlignment="Stretch" Content="🔄 Aktualisieren" Style="{StaticResource PrimaryButton}" ToolTip="Verbindungsliste mit den aktuellen Filtern laden"/>
                                 <Button x:Name="btnStartRecording" Margin="0,0,0,8" HorizontalAlignment="Stretch" Content="⏺ Aufzeichnung starten" Style="{StaticResource ModernButton}" ToolTip="Alle 3 Sekunden: eine Zeile je Remote-IP, Anzahl neu beobachteter TCP-Sockets. Grenzen: 10.000 Zeilen / 50.000 aktuelle TCP-Sockets; danach expliziter Stopp."/>
                                 <Button x:Name="btnShowLive" Margin="0,0,0,8" HorizontalAlignment="Stretch" Content="Live-Ansicht laden" Style="{StaticResource ModernButton}" ToolTip="Nach dem Stoppen zurück zur normalen Verbindungsliste; gespeicherte Aufzeichnung wird erst beim nächsten Start zurückgesetzt"/>
+                                <Button x:Name="btnExportCSV" Margin="0,0,0,8" HorizontalAlignment="Stretch" Content="📄 CSV Export" Style="{StaticResource ModernButton}" ToolTip="Aktuell angezeigte Verbindungen bzw. Aufzeichnung als CSV (Semikolon) exportieren"/>
                                 <Button x:Name="btnExportHTML" HorizontalAlignment="Stretch" Content="📊 HTML Export" Style="{StaticResource ModernButton}" ToolTip="Aktuell angezeigte Verbindungen als HTML exportieren"/>
                             </StackPanel>
                         </Expander>
@@ -395,6 +399,7 @@ $xamlContent = @"
                                     <ComboBoxItem Content="Directory Services"/>
                                     <ComboBoxItem Content="Remote Access"/>
                                     <ComboBoxItem Content="File Services"/>
+                                    <ComboBoxItem Content="Network Services"/>
                                     <ComboBoxItem Content="Monitoring"/>
                                     <ComboBoxItem Content="Virtualization"/>
                                 </ComboBox>
@@ -624,6 +629,7 @@ $chkShowProcessInfo = $window.FindName("chkShowProcessInfo")
 $btnStartRecording = $window.FindName("btnStartRecording")
 $btnShowLive = $window.FindName("btnShowLive")
 $btnExportHTML = $window.FindName("btnExportHTML")
+$btnExportCSV = $window.FindName("btnExportCSV")
 $dgConnections = $window.FindName("dgConnections")
 $dgColProcessID = $window.FindName("dgColProcessID")
 $dgColProcessName = $window.FindName("dgColProcessName")
@@ -650,6 +656,7 @@ $Global:RecordedConnections = New-Object System.Collections.ArrayList
 $Global:RecordedConnectionsHash = @{}
 $Global:ProcessCache = @{}
 $Global:HostnameCache = @{}
+$script:HostnameTasks = @{}
 $Global:RecordingStartTime = $null
 $Global:RecordingCategory = "Alle Kategorien"
 $Global:RecordingView = $false
@@ -708,13 +715,15 @@ $protocolPorts = @{
 }
 
 # Protocol categories
-$protocolCategories = @{
+# Reihenfolge ist relevant: Ports mehrerer Dienste (z. B. 53, 443, 445, 5985) erhalten die erste passende Kategorie
+$protocolCategories = [ordered]@{
     "Web Services" = @("HTTP", "HTTPS")
     "Email Services" = @("SMTP", "POP3", "IMAP", "Exchange")
     "Database Services" = @("SQL Server", "MySQL", "PostgreSQL", "Oracle", "MongoDB", "Redis")
+    "Network Services" = @("DNS", "DHCP", "RADIUS", "TACACS+")
+    "File Services" = @("FTP", "FTPS", "SMB/CIFS", "NFS", "NetBIOS")
     "Directory Services" = @("LDAP", "LDAPS", "AD Replication", "Kerberos")
     "Remote Access" = @("SSH", "Telnet", "RDP", "VNC", "TeamViewer", "WinRM", "PowerShell")
-    "File Services" = @("FTP", "FTPS", "SMB/CIFS", "NFS", "NetBIOS")
     "Monitoring" = @("SNMP", "Syslog", "NTP")
     "Virtualization" = @("Hyper-V", "VMware")
 }
@@ -727,6 +736,7 @@ $categoryColorMap = @{
     "Directory Services" = "Directory"
     "Remote Access" = "RemoteAccess"
     "File Services" = "FileServices"
+    "Network Services" = "Network"
     "Monitoring" = "Monitoring"
     "Virtualization" = "Virtualization"
 }
@@ -796,10 +806,8 @@ function Test-IsPrivateIP {
     if ($ip -match "^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.") { return $true } # 100.64.0.0/10 (Carrier-Grade NAT)
     
     # IPv6 private ranges
-    if ($ip -match "^fc[0-9a-f]{2}:") { return $true }   # fc00::/7
-    if ($ip -match "^fd[0-9a-f]{2}:") { return $true }   # fd00::/8
-    if ($ip -match "^fe80:") { return $true }            # fe80::/10 (Link-local)
-    if ($ip -match "^::1") { return $true }              # Loopback
+    if ($ip -match "^f[cd][0-9a-f]{2}:") { return $true }      # fc00::/7 (Unique Local)
+    if ($ip -match "^fe[89ab][0-9a-f]:") { return $true }      # fe80::/10 (Link-local)
     
     # Alle anderen IPs sind öffentlich
     return $false
@@ -962,6 +970,14 @@ function Get-NetworkConnections {
         }
     }
 
+    # Hostnamen privater Gegenstellen gemeinsam auflösen (eine Wartezeit für alle Adressen)
+    $privateLanPattern = "^192\.168\.|^10\.|^172\.(1[6-9]|2[0-9]|3[01])\."
+    if (-not $recordingSnapshot) {
+        $lookupAddresses = @($connections | Where-Object { $_.Type -eq "TCP" -and $_.RemoteAddress -match $privateLanPattern } |
+            Select-Object -ExpandProperty RemoteAddress -Unique)
+        Resolve-HostnameBatch -Addresses $lookupAddresses
+    }
+
     # Resolve process names, hostnames and add category/color info
     foreach ($conn in $connections) {
         # Only resolve process names if requested
@@ -977,10 +993,10 @@ function Get-NetworkConnections {
         if ($recordingSnapshot) {
             $conn.RemoteHostname = $conn.RemoteAddress
         } elseif ($conn.Type -eq "TCP" -and $conn.RemoteAddress -ne "N/A" -and -not $conn.RemoteHostname) {
-            if ($conn.RemoteAddress -match "^127\.|^192\.168\.|^10\.|^172\.(1[6-9]|2[0-9]|3[01])\.") {
-                $conn.RemoteHostname = Get-HostnameFast -ip $conn.RemoteAddress
+            $conn.RemoteHostname = if ($Global:HostnameCache.ContainsKey([string]$conn.RemoteAddress)) {
+                $Global:HostnameCache[[string]$conn.RemoteAddress]
             } else {
-                $conn.RemoteHostname = $conn.RemoteAddress
+                $conn.RemoteAddress
             }
         }
     }
@@ -988,29 +1004,33 @@ function Get-NetworkConnections {
     return $connections
 }
 
-# Fast hostname resolution (mit Cache und Timeout, um den UI-Thread nicht zu blockieren)
-function Get-HostnameFast {
-    param([string]$ip)
-    try {
-        if ($ip -eq "0.0.0.0" -or $ip -eq "::" -or $ip -eq "127.0.0.1" -or $ip -eq "::1" -or $ip -eq "N/A") {
-            return $ip
+# Löst mehrere Adressen parallel auf; wartet insgesamt höchstens $TimeoutMs (UI-Thread!).
+# Noch offene Abfragen laufen weiter und stehen bei der nächsten Aktualisierung zur Verfügung.
+function Resolve-HostnameBatch {
+    param([string[]]$Addresses = @(), [int]$TimeoutMs = 1500)
+
+    foreach ($ip in $Addresses) {
+        if (-not $ip -or $Global:HostnameCache.ContainsKey($ip) -or $script:HostnameTasks.ContainsKey($ip)) { continue }
+        if (($Global:HostnameCache.Count + $script:HostnameTasks.Count) -ge $script:MaxHostnameCache) { break }
+        try {
+            $script:HostnameTasks[$ip] = [System.Net.Dns]::GetHostEntryAsync($ip)
+        } catch {
+            $Global:HostnameCache[$ip] = $ip
         }
-        if ($Global:HostnameCache.ContainsKey($ip)) {
-            return $Global:HostnameCache[$ip]
-        }
-        if ($Global:HostnameCache.Count -ge $script:MaxHostnameCache) {
-            return $ip
-        }
-        $hostName = $ip
-        $lookupTask = [System.Net.Dns]::GetHostEntryAsync($ip)
-        if ($lookupTask.Wait(1000) -and $lookupTask.Result -and $lookupTask.Result.HostName) {
-            $hostName = $lookupTask.Result.HostName
-        }
-        $Global:HostnameCache[$ip] = $hostName
-        return $hostName
-    } catch {
-        $Global:HostnameCache[$ip] = $ip
-        return $ip
+    }
+
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($watch.ElapsedMilliseconds -lt $TimeoutMs) {
+        if (@($script:HostnameTasks.Values | Where-Object { -not $_.IsCompleted }).Count -eq 0) { break }
+        Start-Sleep -Milliseconds 25
+    }
+
+    foreach ($ip in @($script:HostnameTasks.Keys)) {
+        $task = $script:HostnameTasks[$ip]
+        if (-not $task.IsCompleted) { continue }
+        # Fehlgeschlagene Abfragen (kein PTR-Eintrag) werden mit der IP-Adresse zwischengespeichert
+        $Global:HostnameCache[$ip] = if (-not $task.IsFaulted -and -not $task.IsCanceled -and $task.Result.HostName) { $task.Result.HostName } else { $ip }
+        $script:HostnameTasks.Remove($ip)
     }
 }
 
@@ -1218,7 +1238,7 @@ function Start-ConnectionRecording {
         Update-StatusBar "Aufzeichnung läuft... IP-/Endpunktzeilen: $($Global:RecordedConnections.Count)/$($script:MaxRecordingRows) | Aktuelle TCP-Sockets: $($Global:PreviousRecordingSockets.Count)/$($script:MaxRecordingSockets) | Dauer: $([Math]::Floor($duration))s" -State Busy
       } catch {
         Stop-ConnectionRecording -FailureReason $_.Exception.Message -NoExport
-        Write-Log "Recording tick error: $($_.Exception.Message)"
+        Write-AuditLog "Recording tick error: $($_.Exception.Message)"
       }
     })
     
@@ -1414,8 +1434,12 @@ function Export-RecordingReportHTML {
     $saveFileDialog.FileName = Get-ExportFileName -Area 'Aufzeichnung' -Extension 'html'
 
     if ($saveFileDialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
-        $html | Out-File -FilePath $saveFileDialog.FileName -Encoding UTF8
-        [System.Windows.MessageBox]::Show("Aufzeichnungs-Report gespeichert: $($saveFileDialog.FileName)", "Erfolg", "OK", "Information")
+        try {
+            $html | Out-File -LiteralPath $saveFileDialog.FileName -Encoding UTF8 -ErrorAction Stop
+            [System.Windows.MessageBox]::Show("Aufzeichnungs-Report gespeichert: $($saveFileDialog.FileName)", "Erfolg", "OK", "Information") | Out-Null
+        } catch {
+            [System.Windows.MessageBox]::Show("Report konnte nicht gespeichert werden: $($_.Exception.Message)", "Fehler", "OK", "Error") | Out-Null
+        }
     }
 }
 
@@ -1433,7 +1457,7 @@ function Export-HTMLReport {
     $exportFileName = Get-ExportFileName -Area $exportArea -Extension 'html'
 
     $DateTimeNow = Get-Date -Format "dd.MM.yyyy HH:mm:ss"
-    $totalConnections = $connections.Count
+    $totalConnections = @($connections).Count
     $tcpCount = @($connections | Where-Object { $_.Type -eq "TCP" }).Count
     $udpCount = @($connections | Where-Object { $_.Type -eq "UDP" }).Count
     $computerName = ConvertTo-HtmlSafe $env:COMPUTERNAME
@@ -1533,8 +1557,54 @@ function Export-HTMLReport {
     $saveFileDialog.FileName = $exportFileName
 
     if ($saveFileDialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
-        $html | Out-File -FilePath $saveFileDialog.FileName -Encoding UTF8
-        [System.Windows.MessageBox]::Show("HTML Report gespeichert: $($saveFileDialog.FileName)", "Erfolg", "OK", "Information")
+        try {
+            $html | Out-File -LiteralPath $saveFileDialog.FileName -Encoding UTF8 -ErrorAction Stop
+            [System.Windows.MessageBox]::Show("HTML Report gespeichert: $($saveFileDialog.FileName)", "Erfolg", "OK", "Information") | Out-Null
+        } catch {
+            [System.Windows.MessageBox]::Show("Report konnte nicht gespeichert werden: $($_.Exception.Message)", "Fehler", "OK", "Error") | Out-Null
+        }
+    }
+}
+
+# Schutz vor CSV-Formel-Injection: Prozess- und Hostnamen stammen aus fremden Quellen
+function ConvertTo-CsvSafeText {
+    param([AllowNull()][object]$Value)
+    $text = [string]$Value
+    if ($text -match '^[=+\-@\t\r]') { return "'$text" }
+    return $text
+}
+
+# Zeilen für den CSV-Export (Live-Ansicht bzw. Aufzeichnung mit allen gespeicherten Ports)
+function Get-CsvExportRow {
+    param([object[]]$Connections = @(), [bool]$Recording)
+    foreach ($conn in $Connections) {
+        if ($Recording) {
+            $remotePorts = if ($conn.Type -eq 'UDP') { 'N/A' } else { ($conn.RemotePorts | Sort-Object) -join ', ' }
+            [PSCustomObject][ordered]@{
+                'Typ' = $conn.Type
+                'Lokale Adresse' = $conn.LocalAddress
+                'Lokale Ports' = "$(($conn.LocalPorts | Sort-Object) -join ', ')$(if ($conn.LocalPortsOmitted) { ', ...' })"
+                'Remote Adresse' = $conn.RemoteAddress
+                'Remote Ports' = "$remotePorts$(if ($conn.RemotePortsOmitted) { ', ...' })"
+                'Anzahl TCP' = $conn.Count
+                'Zuerst gesehen' = $conn.FirstSeen.ToString('dd.MM.yyyy HH:mm:ss')
+                'Zuletzt gesehen' = $conn.LastSeen.ToString('dd.MM.yyyy HH:mm:ss')
+                'Protokolle' = $conn.Protocols
+            }
+        } else {
+            [PSCustomObject][ordered]@{
+                'Typ' = $conn.Type
+                'Lokale Adresse' = $conn.LocalAddress
+                'Lokaler Port' = $conn.LocalPort
+                'Remote Adresse' = $conn.RemoteAddress
+                'Remote Port' = $conn.RemotePort
+                'Remote Hostname' = ConvertTo-CsvSafeText $conn.RemoteHostname
+                'Status' = $conn.State
+                'Prozess ID' = $conn.OwningProcess
+                'Prozess Name' = ConvertTo-CsvSafeText $conn.ProcessName
+                'Kategorie' = $conn.CategoryName
+            }
+        }
     }
 }
 
@@ -1606,7 +1676,7 @@ $btnExportHTML.Add_Click({
         return
     }
     if ($dgConnections.ItemsSource.Count -eq 0) {
-        [System.Windows.MessageBox]::Show("Keine Verbindungen zum Exportieren. Bitte klicken Sie zuerst auf 'Aktualisieren'.", "Information", "OK", "Information")
+        [System.Windows.MessageBox]::Show("Keine Verbindungen zum Exportieren. Bitte klicken Sie zuerst auf 'Aktualisieren'.", "Information", "OK", "Information") | Out-Null
         return
     }
     
@@ -1615,6 +1685,30 @@ $btnExportHTML.Add_Click({
     $selectedCategory = $cmbCategory.SelectedItem.Content
     $connections = $dgConnections.ItemsSource
     Export-HTMLReport -connections $connections -protocol $selectedProtocol -direction $selectedDirection -category $selectedCategory
+})
+
+# Export CSV button event
+$btnExportCSV.Add_Click({
+    $items = @($dgConnections.ItemsSource | Where-Object { $null -ne $_ })
+    if ($items.Count -eq 0) {
+        [System.Windows.MessageBox]::Show("Keine Verbindungen zum Exportieren. Bitte klicken Sie zuerst auf 'Aktualisieren'.", "Information", "OK", "Information") | Out-Null
+        return
+    }
+    $selectedCategory = $cmbCategory.SelectedItem.Content
+    $area = if ($Global:RecordingView) { 'Aufzeichnung' } elseif ($selectedCategory -eq 'Alle Kategorien') { $script:AppName } else { $selectedCategory }
+    $saveFileDialog = New-Object System.Windows.Forms.SaveFileDialog
+    $saveFileDialog.Filter = "CSV files (*.csv)|*.csv"
+    $saveFileDialog.Title = "CSV-Export speichern"
+    $saveFileDialog.FileName = Get-ExportFileName -Area $area -Extension 'csv'
+    if ($saveFileDialog.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { return }
+    try {
+        Get-CsvExportRow -Connections $items -Recording ([bool]$Global:RecordingView) |
+            Export-Csv -LiteralPath $saveFileDialog.FileName -NoTypeInformation -Delimiter ';' -Encoding UTF8 -ErrorAction Stop
+        Update-StatusBar "CSV gespeichert: $($saveFileDialog.FileName)"
+    } catch {
+        Update-StatusBar "CSV-Export fehlgeschlagen: $($_.Exception.Message)" -State Error
+        [System.Windows.MessageBox]::Show("CSV-Export fehlgeschlagen: $($_.Exception.Message)", "Fehler", "OK", "Error") | Out-Null
+    }
 })
 
 # Preset Functions
@@ -1640,9 +1734,9 @@ function Import-FilterPresets {
         "Security-Audit" = @{
             Protocol = "Alle"
             Direction = "Beide"
-            Category = "Alle Kategorien"
-            NetworkType = "Nur Public"
-            TCPUDPType = "Nur TCP"
+            Category = "Remote Access"
+            NetworkType = "Alle Netzwerke"
+            TCPUDPType = "TCP + UDP"
             ProcessInfo = $true
         }
         "Interne Services" = @{
@@ -1664,9 +1758,9 @@ function Import-FilterPresets {
         "DNS Monitoring" = @{
             Protocol = "DNS"
             Direction = "Beide"
-            Category = "Monitoring"
+            Category = "Network Services"
             NetworkType = "Alle Netzwerke"
-            TCPUDPType = "Nur UDP"
+            TCPUDPType = "TCP + UDP"
             ProcessInfo = $true
         }
         "Email Services" = @{
@@ -1699,16 +1793,17 @@ function Import-FilterPresets {
                 }
             }
             
-            # Start with default presets
-            $Global:FilterPresets = [hashtable]$defaultPresets
-            
-            # Add or override with saved presets (custom user presets)
-            foreach ($key in $savedPresets.Keys) {
-                $Global:FilterPresets[$key] = $savedPresets[$key]
+            # Die Datei enthält immer alle Presets; gelöschte Standard-Presets bleiben daher gelöscht
+            $Global:FilterPresets = $savedPresets
+
+            # Bis 0.0.9 war das Standard-Preset mit einer Kategorie ohne DNS gespeichert (immer leere Anzeige)
+            $dnsPreset = $savedPresets["DNS Monitoring"]
+            if ($dnsPreset -and $dnsPreset.Protocol -eq "DNS" -and $dnsPreset.Category -eq "Monitoring") {
+                $savedPresets["DNS Monitoring"] = $defaultPresets["DNS Monitoring"]
             }
         } catch {
             # If JSON loading fails, use defaults (vorhandene Datei nicht überschreiben, um Benutzer-Presets zu erhalten)
-            Write-Log "Presets could not be loaded: $($_.Exception.Message)"
+            Write-AuditLog "Presets could not be loaded: $($_.Exception.Message)"
             $Global:FilterPresets = [hashtable]$defaultPresets
         }
     } else {
@@ -1723,7 +1818,7 @@ function Export-FilterPresets {
         $Global:FilterPresets | ConvertTo-Json -Depth 5 | Out-File -LiteralPath $Global:PresetsFile -Encoding UTF8 -ErrorAction Stop
         return $true
     } catch {
-        Write-Log "Presets could not be saved: $($_.Exception.Message)"
+        Write-AuditLog "Presets could not be saved: $($_.Exception.Message)"
         [System.Windows.MessageBox]::Show("Presets konnten nicht gespeichert werden ($Global:PresetsFile): $($_.Exception.Message)", "Fehler", "OK", "Error") | Out-Null
         return $false
     }
@@ -1807,7 +1902,7 @@ $btnLoadPreset.Add_Click({
     $selectedPresetName = $cmbPresets.SelectedItem.Content
     
     if ([string]::IsNullOrEmpty($selectedPresetName) -or $selectedPresetName -eq "-- Neues Preset --") {
-        [System.Windows.MessageBox]::Show("Bitte wählen Sie ein Preset aus der Liste.", "Information", "OK", "Information")
+        [System.Windows.MessageBox]::Show("Bitte wählen Sie ein Preset aus der Liste.", "Information", "OK", "Information") | Out-Null
         return
     }
     
@@ -1815,7 +1910,7 @@ $btnLoadPreset.Add_Click({
         Set-FilterPreset -preset $Global:FilterPresets[$selectedPresetName]
         Update-StatusBar "Preset geladen: $selectedPresetName"
     } else {
-        [System.Windows.MessageBox]::Show("Preset '$selectedPresetName' nicht gefunden.", "Fehler", "OK", "Error")
+        [System.Windows.MessageBox]::Show("Preset '$selectedPresetName' nicht gefunden.", "Fehler", "OK", "Error") | Out-Null
     }
 })
 
@@ -1834,18 +1929,18 @@ $btnSavePreset.Add_Click({
     
     # Add to ComboBox
     if (-not ($cmbPresets.Items | Where-Object { $_.Content -eq $inputBox })) {
-        $cmbPresets.Items.Add((New-Object System.Windows.Controls.ComboBoxItem -Property @{ Content = $inputBox }))
+        $null = $cmbPresets.Items.Add((New-Object System.Windows.Controls.ComboBoxItem -Property @{ Content = $inputBox }))
     }
     
     Update-StatusBar "Preset gespeichert: $inputBox"
-    [System.Windows.MessageBox]::Show("Preset '$inputBox' wurde gespeichert.", "Erfolg", "OK", "Information")
+    [System.Windows.MessageBox]::Show("Preset '$inputBox' wurde gespeichert.", "Erfolg", "OK", "Information") | Out-Null
 })
 
 $btnDeletePreset.Add_Click({
     $selectedPresetName = $cmbPresets.SelectedItem.Content
     
     if ([string]::IsNullOrEmpty($selectedPresetName) -or $selectedPresetName -eq "-- Neues Preset --") {
-        [System.Windows.MessageBox]::Show("Bitte wählen Sie ein Preset zum Löschen aus.", "Information", "OK", "Information")
+        [System.Windows.MessageBox]::Show("Bitte wählen Sie ein Preset zum Löschen aus.", "Information", "OK", "Information") | Out-Null
         return
     }
     
@@ -1880,7 +1975,7 @@ $($script:AppName) - Kurzanleitung
    Dauerhaft sichtbare Sockets zählen einmal; nach Verschwinden erneut.
    UDP: nur lokale Endpunkte, keine Remote-Clients / Verbindungsanzahl.
    Beim Stoppen wird ein HTML-Report angeboten; die Tabelle bleibt erhalten.
-4. '📊 HTML Export' speichert die angezeigte Live-Liste bzw. Aufzeichnung.
+4. '📊 HTML Export' und '📄 CSV Export' speichern die Live-Liste bzw. Aufzeichnung.
    'Live-Ansicht laden' verlässt die Zusammenfassung nach dem Stoppen.
 5. Unter 'Presets' Filterkombinationen laden, speichern oder löschen (presets.json).
 
@@ -1937,4 +2032,4 @@ $window.Add_Closing({
 # Show window
 $window.ShowDialog() | Out-Null
 
-Write-Log "Application closed"
+Write-AuditLog "Application closed"

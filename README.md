@@ -23,9 +23,10 @@ Das Repository ist in eigenständige Module unterteilt, die spezifische Audit-Au
 | Modul | Zweck | Skript | Version | Doku |
 |-------|-------|--------|---------|------|
 | [`ActiveDirectory_Audit`](ActiveDirectory_Audit/) | Active Directory Reporting & Security-Analyse | [`ActiveDirectory_Audit.ps1`](ActiveDirectory_Audit/ActiveDirectory_Audit.ps1) | 0.7.1 | [README](ActiveDirectory_Audit/README.md) · [CHANGELOG](ActiveDirectory_Audit/CHANGELOG.md) |
-| [`WindowsServer_Audit`](WindowsServer_Audit/) | Windows Server Audit | [`WindowsServer_Audit.ps1`](WindowsServer_Audit/WindowsServer_Audit.ps1) | 0.4.6 | [README](WindowsServer_Audit/README.md) · [CHANGELOG](WindowsServer_Audit/CHANGELOG.md) |
-| [`Application_Audit`](Application_Audit/) | Software-/Client-Audit | [`Application_Audit.ps1`](Application_Audit/Application_Audit.ps1) | 0.0.5 | [README](Application_Audit/README.md) · [CHANGELOG](Application_Audit/CHANGELOG.md) |
-| [`Connections_Audit`](Connections_Audit/) | Netzwerkverbindungs-Monitor | [`Connections_Audit.ps1`](Connections_Audit/Connections_Audit.ps1) | 0.0.9 | [README](Connections_Audit/README.md) · [CHANGELOG](Connections_Audit/CHANGELOG.md) |
+| [`WindowsServer_Audit`](WindowsServer_Audit/) | Windows Server Audit | [`WindowsServer_Audit.ps1`](WindowsServer_Audit/WindowsServer_Audit.ps1) | 0.5.0 | [README](WindowsServer_Audit/README.md) · [CHANGELOG](WindowsServer_Audit/CHANGELOG.md) |
+| [`Application_Audit`](Application_Audit/) | Software-/Client-Audit | [`Application_Audit.ps1`](Application_Audit/Application_Audit.ps1) | 0.1.0 | [README](Application_Audit/README.md) · [CHANGELOG](Application_Audit/CHANGELOG.md) |
+| [`Connections_Audit`](Connections_Audit/) | Netzwerkverbindungs-Monitor | [`Connections_Audit.ps1`](Connections_Audit/Connections_Audit.ps1) | 0.1.0 | [README](Connections_Audit/README.md) · [CHANGELOG](Connections_Audit/CHANGELOG.md) |
+| [`Service_Report`](Service_Report/) | Dienstkonten und Dienstpfade | [`Service_Report.ps1`](Service_Report/Service_Report.ps1) | 0.0.3 | [README](Service_Report/README.md) · [CHANGELOG](Service_Report/CHANGELOG.md) |
 
 > Die Skript-Dateinamen enthalten **keine Versionsnummer**. Die aktuelle Version steht im Skript-Header, in der GUI sowie in der jeweiligen `README.md`/`CHANGELOG.md`.
 >
@@ -36,17 +37,22 @@ Das Repository ist in eigenständige Module unterteilt, die spezifische Audit-Au
 * **Security:** Überprüfung von Admin-Rechten, sensitiven Gruppenmitgliedschaften und Kompromittierungs-Indikatoren.
 
 #### 2. `WindowsServer_Audit` (Windows Server Audit)
-* **Server-Check:** Über 120 Audit-Befehle mit automatischer Rollen-Erkennung.
+* **Server-Check:** 115 Audits mit automatischer Rollen-Erkennung.
+* **Security Baseline:** Härtungsprüfungen mit Bewertung (Anmeldedaten, SMB, TLS, RDP/WinRM, Dienste, Audit Policy, BitLocker, LAPS).
 * **AD Health, Sicherheit, Backup, Netzwerk & Dienste:** Strukturierte Audit-Kategorien in der GUI.
 * **Export:** HTML-/CSV-Reports.
 
 #### 3. `Application_Audit` (Software / Client)
-* **Inventur:** Installierte Programme, Store Apps, Programm-Inventar.
+* **Inventur:** Installierte Programme, Store Apps, Autostart-Programme.
 * **Nutzung:** Laufende Prozesse, Prefetch-Analyse, Event-Logs, Desktop-Verknüpfungen.
 
 #### 4. `Connections_Audit` (Netzwerk)
 * **Verbindungs-Monitor:** Echtzeit-Überwachung von TCP/UDP-Verbindungen mit Prozesszuordnung.
-* **Aufzeichnung & Export:** Mitschnitt über einen Zeitraum, farbcodierte Kategorien, HTML-Reports, Filter-Presets (Beta).
+* **Aufzeichnung & Export:** Mitschnitt über einen Zeitraum, farbcodierte Kategorien, HTML-/CSV-Export, Filter-Presets (Beta).
+
+#### 5. `Service_Report` (Dienste)
+* **Dienstkonten:** Risikobewertung aller Dienste nach Konto.
+* **Dienstpfade:** Erkennung von Pfaden ohne Anführungszeichen; HTML-Bericht.
 
 ### 💾 Export-Dateinamen
 Exportdateien heißen wie der Bereich, aus dem sie stammen: `<Bereich>_<yyyyMMdd_HHmmss>`.
@@ -57,6 +63,7 @@ Exportdateien heißen wie der Bereich, aus dem sie stammen: `<Bereich>_<yyyyMMdd
 | `WindowsServer_Audit` | Name des Audits | `Firewall_Rules_20261230_101500.html` |
 | `Application_Audit` | Kategorie; bei mehreren Kategorien der Name des Tools | `Installierte_Programme_20261230_101500.html` |
 | `Connections_Audit` | gewählte Kategorie; ohne Kategoriefilter der Name des Tools, bei Aufzeichnungen `Aufzeichnung` | `Web_Services_20261230_101500.html` |
+| `Service_Report` | Name des Tools und Computername | `ServiceReport_SRV01_20261230_101500.html` |
 
 ### 📁 Ordnerstruktur
 ```
@@ -65,7 +72,8 @@ Exportdateien heißen wie der Bereich, aus dem sie stammen: `<Bereich>_<yyyyMMdd
 ├── ActiveDirectory_Audit/      ActiveDirectory_Audit.ps1 · README.md · CHANGELOG.md · WIKISITE.md
 ├── WindowsServer_Audit/      WindowsServer_Audit.ps1 · README.md · CHANGELOG.md
 ├── Application_Audit/       Application_Audit.ps1 · README.md · CHANGELOG.md
-└── Connections_Audit/   Connections_Audit.ps1 · presets.json · README.md · CHANGELOG.md
+├── Connections_Audit/   Connections_Audit.ps1 · presets.json · README.md · CHANGELOG.md
+└── Service_Report/          Service_Report.ps1 · README.md · CHANGELOG.md
 ```
 Ältere Versionen sind über die Git-Historie verfügbar; kompilierte EXE-Dateien und Screenshots werden nicht im Repository abgelegt.
 
@@ -99,9 +107,10 @@ The repository is divided into standalone modules handling specific audit tasks:
 | Module | Purpose | Script | Version | Docs |
 |--------|---------|--------|---------|------|
 | [`ActiveDirectory_Audit`](ActiveDirectory_Audit/) | Active Directory reporting & security analysis | [`ActiveDirectory_Audit.ps1`](ActiveDirectory_Audit/ActiveDirectory_Audit.ps1) | 0.7.1 | [README](ActiveDirectory_Audit/README.md) · [CHANGELOG](ActiveDirectory_Audit/CHANGELOG.md) |
-| [`WindowsServer_Audit`](WindowsServer_Audit/) | Windows Server audit | [`WindowsServer_Audit.ps1`](WindowsServer_Audit/WindowsServer_Audit.ps1) | 0.4.6 | [README](WindowsServer_Audit/README.md) · [CHANGELOG](WindowsServer_Audit/CHANGELOG.md) |
-| [`Application_Audit`](Application_Audit/) | Software / client audit | [`Application_Audit.ps1`](Application_Audit/Application_Audit.ps1) | 0.0.5 | [README](Application_Audit/README.md) · [CHANGELOG](Application_Audit/CHANGELOG.md) |
-| [`Connections_Audit`](Connections_Audit/) | Network connections monitor | [`Connections_Audit.ps1`](Connections_Audit/Connections_Audit.ps1) | 0.0.9 | [README](Connections_Audit/README.md) · [CHANGELOG](Connections_Audit/CHANGELOG.md) |
+| [`WindowsServer_Audit`](WindowsServer_Audit/) | Windows Server audit | [`WindowsServer_Audit.ps1`](WindowsServer_Audit/WindowsServer_Audit.ps1) | 0.5.0 | [README](WindowsServer_Audit/README.md) · [CHANGELOG](WindowsServer_Audit/CHANGELOG.md) |
+| [`Application_Audit`](Application_Audit/) | Software / client audit | [`Application_Audit.ps1`](Application_Audit/Application_Audit.ps1) | 0.1.0 | [README](Application_Audit/README.md) · [CHANGELOG](Application_Audit/CHANGELOG.md) |
+| [`Connections_Audit`](Connections_Audit/) | Network connections monitor | [`Connections_Audit.ps1`](Connections_Audit/Connections_Audit.ps1) | 0.1.0 | [README](Connections_Audit/README.md) · [CHANGELOG](Connections_Audit/CHANGELOG.md) |
+| [`Service_Report`](Service_Report/) | Service accounts and service paths | [`Service_Report.ps1`](Service_Report/Service_Report.ps1) | 0.0.3 | [README](Service_Report/README.md) · [CHANGELOG](Service_Report/CHANGELOG.md) |
 
 > Script file names contain **no version number**. The current version is shown in the script header, in the GUI and in the module's `README.md`/`CHANGELOG.md`.
 >
@@ -112,17 +121,22 @@ The repository is divided into standalone modules handling specific audit tasks:
 * **Security:** Review of Admin rights, sensitive group memberships, and indicators of compromise.
 
 #### 2. `WindowsServer_Audit` (Windows Server Audit)
-* **Server Check:** 120+ audit commands with automatic role detection.
+* **Server Check:** 115 audits with automatic role detection.
+* **Security baseline:** Rated hardening checks (credentials, SMB, TLS, RDP/WinRM, services, audit policy, BitLocker, LAPS).
 * **AD health, security, backup, network & services:** Structured audit categories in the GUI.
 * **Export:** HTML/CSV reports.
 
 #### 3. `Application_Audit` (Software / Client)
-* **Inventory:** Installed programs, Store apps, program inventory.
+* **Inventory:** Installed programs, Store apps, autostart programs.
 * **Usage:** Running processes, Prefetch analysis, Event Logs, desktop shortcuts.
 
 #### 4. `Connections_Audit` (Network)
 * **Connection Monitor:** Real-time monitoring of TCP/UDP connections with process mapping.
-* **Recording & Export:** Capture over time, color-coded categories, HTML reports, filter presets (beta).
+* **Recording & Export:** Capture over time, color-coded categories, HTML/CSV export, filter presets (beta).
+
+#### 5. `Service_Report` (Services)
+* **Service accounts:** Risk rating of all services by account.
+* **Service paths:** Detection of unquoted paths; HTML report.
 
 ### 💾 Export file names
 Export files are named after the area they come from: `<Area>_<yyyyMMdd_HHmmss>`.
@@ -133,6 +147,7 @@ Export files are named after the area they come from: `<Area>_<yyyyMMdd_HHmmss>`
 | `WindowsServer_Audit` | Audit name | `Firewall_Rules_20261230_101500.html` |
 | `Application_Audit` | Category; tool name if several categories are exported | `Installierte_Programme_20261230_101500.html` |
 | `Connections_Audit` | Selected category; tool name without a category filter, `Aufzeichnung` for recordings | `Web_Services_20261230_101500.html` |
+| `Service_Report` | Tool and computer name | `ServiceReport_SRV01_20261230_101500.html` |
 
 ### 📁 Folder layout
 See the tree in the German section above. Previous versions are available via the Git history; compiled EXE files and screenshots are not stored in the repository.

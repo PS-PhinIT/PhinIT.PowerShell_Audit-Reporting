@@ -8,7 +8,7 @@
     Audit-Optionen (links), Ergebnis-Karte (rechts).
     
 .NOTES
-    Version: 0.0.5
+    Version: 0.1.0
     Author: PhinIT (www.phinit.de)
     Date: 30.12.2026
     Versionshistorie: siehe CHANGELOG.md im Modulordner
@@ -16,7 +16,7 @@
 
 # Name, Version und Stand zentral – werden in Fenstertitel, Kopf-/Fußzeile, Info-Dialog und HTML-Report verwendet
 $script:AppName    = 'Application_Audit'
-$script:AppVersion = '0.0.5'
+$script:AppVersion = '0.1.0'
 $script:AppDate    = '30.12.2026'
 
 Add-Type -AssemblyName PresentationFramework
@@ -264,7 +264,7 @@ $xaml = @"
                                 <CheckBox x:Name="chkStoreApps" Content="Windows Store Apps" IsChecked="True" Style="{StaticResource SidebarCheckBox}" />
                                 <CheckBox x:Name="chkRunningProcesses" Content="Laufende Prozesse" IsChecked="True" Style="{StaticResource SidebarCheckBox}" />
                                 <CheckBox x:Name="chkPrefetch" Content="Prefetch-Analyse (Admin)" IsChecked="False" Style="{StaticResource SidebarCheckBox}" />
-                                <CheckBox x:Name="chkProgramInventory" Content="Programm-Inventar" IsChecked="False" Style="{StaticResource SidebarCheckBox}" />
+                                <CheckBox x:Name="chkAutostart" Content="Autostart-Programme" IsChecked="False" Style="{StaticResource SidebarCheckBox}" />
                                 <CheckBox x:Name="chkEventLogs" Content="Event-Logs" IsChecked="False" Style="{StaticResource SidebarCheckBox}" />
                                 <CheckBox x:Name="chkShortcuts" Content="Desktop-Verknüpfungen" IsChecked="True" Style="{StaticResource SidebarCheckBox}" />
                             </StackPanel>
@@ -480,9 +480,10 @@ function Test-IsWindowsProgram {
         [string]$Publisher,
         [string]$InstallLocation
     )
-    return ($Publisher -match 'Microsoft|Windows' -or
-            $Name -match 'Microsoft|Windows|Update|KB[0-9]' -or
-            $InstallLocation -match 'System32')
+    # Nur am Anfang prüfen: "Dell Command | Update" oder "Tool for Windows" sind keine Microsoft-Programme
+    return ($Publisher -match '^(CN=)?Microsoft\b' -or
+            $Name -match '^(Microsoft|Windows)\b|\bKB\d{6,}\b' -or
+            $InstallLocation -match '\\Windows\\(System32|SysWOW64|SystemApps|ImmersiveControlPanel)(\\|$)')
 }
 
 # Datensammlung - läuft im Hintergrund-Runspace, daher KEINE Zugriffe auf UI-Elemente!
@@ -500,7 +501,7 @@ function Invoke-ClientAudit {
         [PSCustomObject]@{ Key = 'StoreApps';         Category = 'Windows Store Apps';     Message = 'Erfasse Windows Store Apps...' }
         [PSCustomObject]@{ Key = 'RunningProcesses';  Category = 'Laufende Prozesse';      Message = 'Erfasse laufende Prozesse...' }
         [PSCustomObject]@{ Key = 'Prefetch';          Category = 'Prefetch-Analyse';       Message = 'Erfasse Prefetch-Daten...' }
-        [PSCustomObject]@{ Key = 'ProgramInventory';  Category = 'Programm-Inventar';      Message = 'Erstelle Programm-Inventar...' }
+        [PSCustomObject]@{ Key = 'Autostart';         Category = 'Autostart-Programme';    Message = 'Erfasse Autostart-Einträge...' }
         [PSCustomObject]@{ Key = 'EventLogs';         Category = 'Event-Logs';             Message = 'Erfasse Event-Logs...' }
         [PSCustomObject]@{ Key = 'Shortcuts';         Category = 'Programmverknüpfungen';  Message = 'Erfasse Desktop-Verknüpfungen...' }
     )
@@ -508,8 +509,6 @@ function Invoke-ClientAudit {
     $excludeWindows = [bool]$Options['ExcludeWindows']
     $results = [System.Collections.Generic.List[object]]::new()
     $notes = [System.Collections.Generic.List[string]]::new()
-    # Registry wird pro Audit nur einmal gelesen (Installierte Programme + Programm-Inventar)
-    $registryPrograms = $null
 
     for ($i = 0; $i -lt $steps.Count; $i++) {
         $step = $steps[$i]
@@ -522,13 +521,14 @@ function Invoke-ClientAudit {
         try {
             switch ($step.Key) {
                 'InstalledPrograms' {
-                    if ($null -eq $registryPrograms) { $registryPrograms = @(Get-InstalledProgramsFromRegistry) }
-                    $data = @($registryPrograms |
+                    $data = @(Get-InstalledProgramsFromRegistry |
                         Select-Object @{N='ProgramName';E={$_.DisplayName}},
                                      @{N='Version';E={$_.DisplayVersion}},
                                      @{N='Publisher';E={$_.Publisher}},
                                      @{N='InstallDate';E={$_.InstallDate}},
-                                     @{N='InstallLocation';E={$_.InstallLocation}})
+                                     @{N='Scope';E={if ($_.PSPath -match 'HKEY_CURRENT_USER') { 'Benutzer' } elseif ($_.PSPath -match 'Wow6432Node') { 'Computer (32 Bit)' } else { 'Computer' }}},
+                                     @{N='InstallLocation';E={$_.InstallLocation}} |
+                        Sort-Object ProgramName, Version, Scope)
                     if ($excludeWindows) {
                         $data = @($data | Where-Object {
                             -not (Test-IsWindowsProgram -Name $_.ProgramName -Publisher $_.Publisher -InstallLocation $_.InstallLocation)
@@ -557,31 +557,40 @@ function Invoke-ClientAudit {
                     } else {
                         $data = @(Get-ChildItem -LiteralPath $prefetchPath -Filter '*.pf' -File -ErrorAction SilentlyContinue |
                             Select-Object @{N='ProgramName';E={$_.Name -replace '\.pf$',''}},
-                                         @{N='LastAccess';E={$_.LastAccessTime}},
-                                         @{N='Created';E={$_.CreationTime}},
-                                         @{N='Size_KB';E={[math]::Round($_.Length / 1KB, 2)}})
+                                         @{N='LastRun';E={$_.LastWriteTime}},
+                                         @{N='FirstRun';E={$_.CreationTime}},
+                                         @{N='Size_KB';E={[math]::Round($_.Length / 1KB, 2)}} |
+                            Sort-Object LastRun -Descending)
                     }
                 }
-                'ProgramInventory' {
-                    if ($null -eq $registryPrograms) { $registryPrograms = @(Get-InstalledProgramsFromRegistry) }
-                    $data = @($registryPrograms |
-                        Select-Object @{N='ProgramName';E={$_.DisplayName}},
-                                     @{N='Publisher';E={$_.Publisher}},
-                                     @{N='InstallLocation';E={$_.InstallLocation}} |
-                        Sort-Object ProgramName -Unique)
-                    if ($excludeWindows) {
-                        $data = @($data | Where-Object {
-                            -not (Test-IsWindowsProgram -Name $_.ProgramName -Publisher $_.Publisher -InstallLocation $_.InstallLocation)
-                        })
+                'Autostart' {
+                    $entries = [System.Collections.Generic.List[object]]::new()
+                    foreach ($runKey in @(
+                        'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\RunOnce',
+                        'HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Run', 'HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\RunOnce',
+                        'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce'
+                    )) {
+                        $key = Get-Item -LiteralPath $runKey -ErrorAction SilentlyContinue
+                        if ($null -eq $key) { continue }
+                        foreach ($valueName in $key.GetValueNames()) {
+                            $entries.Add([PSCustomObject]@{ ProgramName = $valueName; Command = [string]$key.GetValue($valueName); Source = $runKey })
+                        }
                     }
+                    foreach ($folder in @([Environment]::GetFolderPath('CommonStartup'), [Environment]::GetFolderPath('Startup'))) {
+                        if (-not $folder) { continue }
+                        foreach ($file in @(Get-ChildItem -LiteralPath $folder -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'desktop.ini' })) {
+                            $entries.Add([PSCustomObject]@{ ProgramName = $file.Name; Command = $file.FullName; Source = $folder })
+                        }
+                    }
+                    $data = $entries.ToArray()
                 }
                 'EventLogs' {
-                    $data = @(Get-WinEvent -FilterHashtable @{LogName='Application'; ID=1000,1001,1002} -MaxEvents 100 -ErrorAction SilentlyContinue |
+                    $data = @(Get-WinEvent -FilterHashtable @{LogName='Application'; ID=1000,1001,1002} -MaxEvents 500 -ErrorAction SilentlyContinue |
                         Select-Object TimeCreated,
                                      @{N='EventID';E={$_.Id}},
                                      @{N='Level';E={$_.LevelDisplayName}},
                                      @{N='Source';E={$_.ProviderName}},
-                                     @{N='Message';E={if ($_.Message) { $_.Message.Substring(0, [Math]::Min(100, $_.Message.Length)) } else { "" }}})
+                                     @{N='Message';E={([string]$_.Message -replace '\s+', ' ').Trim()}})
                 }
                 'Shortcuts' {
                     # Tatsächliche Desktop-Pfade (berücksichtigt Ordnerumleitung / OneDrive)
@@ -594,13 +603,15 @@ function Invoke-ClientAudit {
                         [PSCustomObject]@{ Path = $userDesktop;   Label = 'User Desktop' }
                     )
 
+                    # Verknüpfungsziel lesen (CreateShortcut öffnet vorhandene .lnk-Dateien nur, ohne Save() wird nichts geändert)
+                    $shell = try { New-Object -ComObject WScript.Shell -ErrorAction Stop } catch { $null }
                     $shortcuts = [System.Collections.Generic.List[object]]::new()
                     foreach ($loc in $locations) {
                         if ($loc.Path -and (Test-Path -LiteralPath $loc.Path)) {
                             $label = $loc.Label
                             $lnks = @(Get-ChildItem -LiteralPath $loc.Path -Filter '*.lnk' -File -ErrorAction SilentlyContinue |
-                                Select-Object -First 300 |
                                 Select-Object @{N='ShortcutName';E={$_.Name}},
+                                             @{N='Target';E={if ($shell) { try { $shell.CreateShortcut($_.FullName).TargetPath } catch { '' } } else { '' }}},
                                              @{N='ShortcutPath';E={$_.FullName}},
                                              @{N='Location';E={$label}},
                                              @{N='LastModified';E={$_.LastWriteTime}})
@@ -846,7 +857,7 @@ $chkInstalledPrograms = $window.FindName('chkInstalledPrograms')
 $chkStoreApps = $window.FindName('chkStoreApps')
 $chkRunningProcesses = $window.FindName('chkRunningProcesses')
 $chkPrefetch = $window.FindName('chkPrefetch')
-$chkProgramInventory = $window.FindName('chkProgramInventory')
+$chkAutostart = $window.FindName('chkAutostart')
 $chkEventLogs = $window.FindName('chkEventLogs')
 $chkShortcuts = $window.FindName('chkShortcuts')
 $chkExcludeWindows = $window.FindName('chkExcludeWindows')
@@ -898,7 +909,7 @@ function Update-ResultCounters {
 function Set-AuditUiBusy {
     param([bool]$Busy)
     foreach ($ctrl in @($btnStartAudit, $chkInstalledPrograms, $chkStoreApps, $chkRunningProcesses, $chkPrefetch,
-                        $chkProgramInventory, $chkEventLogs, $chkShortcuts, $chkExcludeWindows)) {
+                        $chkAutostart, $chkEventLogs, $chkShortcuts, $chkExcludeWindows)) {
         $ctrl.IsEnabled = -not $Busy
     }
     if ($Busy) {
@@ -997,13 +1008,13 @@ $btnStartAudit.Add_Click({
         StoreApps         = [bool]$chkStoreApps.IsChecked
         RunningProcesses  = [bool]$chkRunningProcesses.IsChecked
         Prefetch          = [bool]$chkPrefetch.IsChecked
-        ProgramInventory  = [bool]$chkProgramInventory.IsChecked
+        Autostart         = [bool]$chkAutostart.IsChecked
         EventLogs         = [bool]$chkEventLogs.IsChecked
         Shortcuts         = [bool]$chkShortcuts.IsChecked
         ExcludeWindows    = [bool]$chkExcludeWindows.IsChecked
         IsAdmin           = [bool]$script:isAdmin
     }
-    $categoryKeys = @('InstalledPrograms', 'StoreApps', 'RunningProcesses', 'Prefetch', 'ProgramInventory', 'EventLogs', 'Shortcuts')
+    $categoryKeys = @('InstalledPrograms', 'StoreApps', 'RunningProcesses', 'Prefetch', 'Autostart', 'EventLogs', 'Shortcuts')
     if (-not ($categoryKeys | Where-Object { $options[$_] })) {
         Update-Status "Bitte mindestens eine Audit-Kategorie auswählen" -State Error
         return
@@ -1073,7 +1084,6 @@ $btnExport.Add_Click({
     $exportDialog = [Windows.Markup.XamlReader]::Parse($exportDialogXaml)
     $exportDialog.Owner = $window
     $rbCSV = $exportDialog.FindName('rbCSV')
-    $rbHTML = $exportDialog.FindName('rbHTML')
     $chkExcludeSystem = $exportDialog.FindName('chkExcludeSystem')
     $btnOK = $exportDialog.FindName('btnOK')
     $btnCancel = $exportDialog.FindName('btnCancel')
@@ -1090,8 +1100,8 @@ $btnExport.Add_Click({
         # Daten filtern falls System-Programme ausgeschlossen werden sollen
         $filteredData = [ordered]@{}
         foreach ($key in $script:auditData.Keys) {
-            if ($chkExcludeSystem.IsChecked -and ($key -in @('Installierte Programme', 'Windows Store Apps', 'Programm-Inventar'))) {
-                # System-Programme filtern (Microsoft, Windows, Update, KB, System32)
+            if ($chkExcludeSystem.IsChecked -and ($key -in @('Installierte Programme', 'Windows Store Apps'))) {
+                # System-Programme filtern (Herausgeber Microsoft, Windows-Komponenten, KB-Updates)
                 $filteredData[$key] = @($script:auditData[$key] | Where-Object {
                     $itemName = if ($_.PSObject.Properties['ProgramName']) { $_.ProgramName } else { $_.Name }
                     -not (Test-IsWindowsProgram -Name $itemName -Publisher $_.Publisher -InstallLocation $_.InstallLocation)

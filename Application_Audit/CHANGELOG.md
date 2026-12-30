@@ -6,6 +6,25 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Ve
 > **Hinweis zur Herkunft:** 0.0.1 ist der Stand des Repository-Imports (19.01.2026, Datum aus dem Skript-Header).
 > Ab 0.0.2 entspricht jeder Eintrag einem Pull Request (siehe Verweis unter der Version).
 
+## [0.1.0] – 30.12.2026
+
+Pull Request: [#5](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/5) – dritte Audit-Runde.
+
+### Hinzugefügt
+- Kategorie **Autostart-Programme** (Run/RunOnce und Autostart-Ordner).
+- Installierte Programme: Spalte „Scope“ (Computer, 32 Bit, Benutzer); Desktop-Verknüpfungen: Spalte „Target“.
+
+### Geändert
+- Event-Logs: bis zu 500 Ereignisse mit vollständiger Meldung (bisher 100 Ereignisse, 100 Zeichen).
+- Desktop-Verknüpfungen ohne Obergrenze von 300 Einträgen.
+
+### Behoben
+- „Windows-Programme ausschließen“ blendete auch fremde Software aus, etwa alles mit „Update“ oder „Windows“ im Namen.
+- Prefetch-Analyse: „LastAccess“ war unzuverlässig, weil Windows die Zugriffszeit meist nicht pflegt. Jetzt „LastRun“ aus der Änderungszeit.
+
+### Entfernt
+- Programm-Inventar: enthielt nur einen Teil der Spalten von „Installierte Programme“.
+
 ## [0.0.5] – 30.12.2026
 
 Pull Request: [#1](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/1) – Export-Dateinamen einheitlich nach Bereich.
