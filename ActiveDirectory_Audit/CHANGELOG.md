@@ -3,6 +3,52 @@
 Alle nennenswerten Änderungen an `ActiveDirectory_Audit.ps1` werden in dieser Datei dokumentiert.
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [0.7.0] – 30.12.2026
+
+Pull Request: [#3](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/3) – Audit auf Sicherheit, Fehler, Performance und Report-Abdeckung.
+
+### Hinzugefügt
+- **DC Hardening:** LDAP-Signierung, Channel Binding, SMB-Signierung, SMBv1, NTLM-Ebene, LSA-Schutz, WDigest, Druckwarteschlange, Zertifikatszuordnung und Netlogon-Ausnahmen je Domain Controller (Remote-Registry).
+- **Domain Security Settings:** Computerkonto-Kontingent, AD-Papierkorb, Tombstone Lifetime, `dSHeuristics`, Funktionsebenen, integrierter Administrator, krbtgt-Kennwortalter, Schema-Admins.
+- **Shadow Credentials:** Konten mit hinterlegten Schlüsseln (`msDS-KeyCredentialLink`).
+- **dMSA / BadSuccessor:** delegierte verwaltete Dienstkonten und Konten, die solche Objekte anlegen dürfen (Windows Server 2025).
+- **Primary Group Anomalies:** Mitgliedschaften über `primaryGroupID`, die im Attribut `member` fehlen.
+- **LAPS Permissions:** Wer darf LAPS-Kennwörter lesen?
+- **Exposed Credentials** prüft zusätzlich GPP-Kennwörter in SYSVOL (`cpassword`), `userPassword`/`unixUserPassword`, `PASSWD_NOTREQD` und Kennworthinweise in Beschreibung/Notizen. Gefundene Werte werden nicht angezeigt.
+- **Backup Readiness** zeigt das Datum der letzten AD-Sicherung je Partition; bisher galt eine GPO mit „Backup“ im Namen als Nachweis.
+- „Certificate Services Security“ erkennt ESC1–ESC4, ESC8, ESC9 und ESC15.
+
+### Geändert
+- „Conditional Access Policies“ heißt jetzt „Account Restrictions“ und zeigt nur Konten mit Einschränkungen (Arbeitsstationen, Anmeldezeiten, Ablaufdatum, Delegierung). Conditional Access gibt es nur in Entra ID.
+- „Never Changing Passwords“ heißt jetzt „Old / Never Changed Passwords“ und listet Kennwörter ab 180 Tagen (bisher 365).
+- „Foreign Security Principals“ unterscheidet integrierte, aktive und verwaiste Konten.
+- „Advanced Delegations“ prüft zusätzlich das Domänenobjekt; einzelne Standardrechte werden nicht mehr gemeldet.
+- „Privileged Accounts“ zeigt die berechnete Risikostufe.
+- Der Titel des HTML-Reports nennt den Bereich.
+
+### Entfernt
+Doppelte bzw. fachlich falsche Reports; in Klammern der Report, der den Inhalt abdeckt:
+- Delegation (Kerberos Delegation), Certificate Services (Certificate Services Security, Certificate-Report unter „User Security“), ACL Analysis (Advanced Delegations), Stale Passwords (Old / Never Changed Passwords), Users with SPN (Kerberoastable Accounts, Service Accounts SPN), Kerberos DES (Kerberos Encryption), Account Lockout Policies, Fine-Grained Password Policies und GPO Security Baseline (Password Policy Summary, Password Complexity), Group Membership Changes (Group Membership Timeline), Recently Deleted Users (Deleted Objects Recovery), Orphaned SIDs Users (Foreign Security Principals).
+- Suspicious Logons: wertete erlaubte Anmeldezeiten als Verdacht und war fachlich falsch.
+
+### Behoben
+- **Reports mit genau einem Treffer zeigten „keine Ergebnisse“** (Windows PowerShell 5.1: ein einzelnes Objekt hat kein `.Count`). Betroffen waren über 100 Buttons und Zählungen, z. B. DCSync Rights bei einem Fund.
+- **DCSync Rights:** Vollzugriff und „Alle erweiterten Rechte“ auf dem Domänenobjekt werden erkannt.
+- **Authentication Protocol Analysis** zeigte simulierte Daten; jetzt echte Kontoeinstellungen (Verschlüsselungstypen, Vorauthentifizierung, Protected Users).
+- **GPO Conflict Analysis** vergleicht echte Einstellungswerte von GPOs am selben Container und nennt die wirksame GPO.
+- **Trust Relationships:** SID-Filterung, selektive Authentifizierung und TGT-Delegierung werden aus `trustAttributes` gelesen; Gesamtstruktur-Vertrauensstellungen werden nicht mehr falsch gemeldet.
+- **Kennwortablauf:** fein abgestimmte Richtlinien werden berücksichtigt; ein maximales Kennwortalter von 0 (nie) markiert nicht mehr alle Konten als abgelaufen.
+- **Quotas and Limits:** RID-Pool korrekt berechnet.
+- **Privilegierte Gruppen und Standardkonten** werden über die SID erkannt und damit auch in deutschen Domänen gefunden.
+- **Compromise Indicators:** falsche `userAccountControl`-Prüfung; Konten mit mehreren Indikatoren erscheinen bei jedem.
+- **Nested Groups:** keine Endlosrekursion bei zirkulären Mitgliedschaften.
+- **Freie Abfrage:** Gruppenmitgliedschaften eines einzelnen Benutzers wurden ermittelt, aber nicht angezeigt.
+- **Deleted Objects Recovery:** endgültig gelöschte Objekte werden ausgeschlossen; Fallback der Aufbewahrungsdauer 60 Tage.
+- Password Policy Summary, Proxy Address Changes, Recently Modified Groups, GPO Overview: falsche Werte, Filter und Zählungen korrigiert. Risikostufen sind nach Schwere statt alphabetisch sortiert.
+
+### Performance
+- Gruppengrößen aus geladenen Eigenschaften statt einer Abfrage je Gruppe; Filter auf dem Domain Controller statt Laden aller Objekte; DNS-Abfragen bei doppelten Computernamen nur für Duplikate; Ergebnisse von SID-Auflösung und Gruppenprüfung werden zwischengespeichert.
+
 ## [0.6.10] – 30.12.2026
 
 Pull Request: [#1](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/1) – Export-Dateinamen einheitlich nach Bereich.

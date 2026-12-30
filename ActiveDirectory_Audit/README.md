@@ -1,6 +1,6 @@
 # ActiveDirectory_Audit
 
-![Version](https://img.shields.io/badge/Version-0.6.10-blue?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-0.7.0-blue?style=for-the-badge)
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1-blue?style=for-the-badge&logo=powershell)
 
 > Skript / Script: [`ActiveDirectory_Audit.ps1`](ActiveDirectory_Audit.ps1) · Änderungen / Changes: [CHANGELOG.md](CHANGELOG.md) · Security-Wiki: [WIKISITE.md](WIKISITE.md) · Lizenz / License: [LICENSE](../LICENSE)
@@ -43,7 +43,7 @@
 
 ## 🆕 Latest Version
 
-**Current Version**: v0.6.10 (`ActiveDirectory_Audit.ps1`) – 30.12.2026
+**Current Version**: v0.7.0 (`ActiveDirectory_Audit.ps1`) – 30.12.2026
 
 > ActiveDirectory_Audit is the **design template** for all PhinIT tools: dark header with counters and Help/About, sidebar with expandable sections, white result card, dark footer with version, status indicator and © PhinIT link.
 
@@ -103,6 +103,9 @@ Set-ExecutionPolicy -ExecutionPolicy Bypass -Scope Process
 - Weak Password Policies
 - Permission Analysis
 - DCSync Rights
+- DC Hardening & Domain Security Settings
+- Shadow Credentials, dMSA / BadSuccessor, Primary Group Anomalies
+- Exposed Credentials (GPP passwords, attributes) & LAPS Permissions
 - SID History Abuse Detection
 - Compromise Indicators detection
 - Authentication Protocol usage analysis
@@ -124,7 +127,7 @@ All former placeholder buttons now run real reports (event log queries are limit
 - **Groups & Users**: Nested Group Depth (cycle-safe), Group Membership Timeline (replication metadata), UPN conflicts, Manager chain validation, Multiple email addresses, AdminCount anomalies, Naming convention violations (configurable via `$Global:EasyADNamingConvention`)
 - **Computers**: Computer Trust Errors, IPv6 Readiness, Computer Lifecycle (OS support status, age, last logon), Stale Computer Passwords
 - **GPO**: GPO Backup Status (optional backup folder), GPO Version Discrepancy (AD vs. SYSVOL), WMI Filters, GPO Loopback processing
-- **Compliance & Audit**: Audit Policy Compliance (DC baseline), Object Access Auditing (SACLs), Privileged Operation Tracking, Account Lockout Tracking (4740 + caller computer), Login Trends, Account Creation Trends, Group Membership Changes (30 days), Password Change Frequency, PCI-DSS (PASS/FAIL)
+- **Compliance & Audit**: Audit Policy Compliance (DC baseline), Object Access Auditing (SACLs), Privileged Operation Tracking, Account Lockout Tracking (4740 + caller computer), Login Trends, Account Creation Trends, Password Change Frequency, PCI-DSS (PASS/FAIL)
 - **DNS & Network**: Stale DNS Records, Dynamic DNS registration, Subnet assignment, Replication latency, Site link costs
 - **Integration**: Exchange attributes/schema, Entra ID (Azure AD) Connect accounts, Custom attributes (extensionAttribute1–15)
 - **Visualization tabs**: Network Topology, Security HeatMap and Report Builder (User/Computer/Group fields)
@@ -133,6 +136,11 @@ All former placeholder buttons now run real reports (event log queries are limit
 ## 📈 Version History
 
 > Detailed changes: [CHANGELOG.md](CHANGELOG.md)
+
+### v0.7.0
+- New reports: DC Hardening, Domain Security Settings, Shadow Credentials, dMSA / BadSuccessor, Primary Group Anomalies, LAPS Permissions; Exposed Credentials now covers GPP passwords in SYSVOL
+- 13 duplicate or misleading reports removed
+- Reports with exactly one hit are displayed (previously "no results"); privileged groups are found in German domains
 
 ### v0.6.10
 - Exports are named after the report, e.g. `Locked_Users_20261230_101500.csv`
@@ -274,7 +282,7 @@ Contributions are welcome! Please feel free to submit a Pull Request.
 
 ## 🆕 Neueste Version
 
-**Aktuelle Version**: v0.6.10 (`ActiveDirectory_Audit.ps1`) – 30.12.2026
+**Aktuelle Version**: v0.7.0 (`ActiveDirectory_Audit.ps1`) – 30.12.2026
 
 > ActiveDirectory_Audit ist die **Design-Vorlage** für alle PhinIT-Tools: dunkle Kopfzeile mit Zählern und Help/About, Sidebar mit aufklappbaren Bereichen, weiße Ergebnis-Karte, dunkle Fußzeile mit Version, Statusanzeige und © PhinIT-Link.
 
@@ -334,6 +342,9 @@ Set-ExecutionPolicy -ExecutionPolicy Bypass -Scope Process
 - Schwache Passwortrichtlinien
 - Berechtigungsanalyse
 - DCSync-Rechte
+- DC-Härtung & domänenweite Sicherheitseinstellungen
+- Shadow Credentials, dMSA / BadSuccessor, abweichende primäre Gruppen
+- Offengelegte Anmeldedaten (GPP-Kennwörter, Attribute) & LAPS-Leserechte
 - SID-Verlauf Missbrauchserkennung
 - Security Dashboard mit Bewertungssystem
 - Erkennung von Kompromittierungsindikatoren
@@ -356,7 +367,7 @@ Alle bisherigen Platzhalter-Buttons liefern jetzt echte Reports (Eventlog-Abfrag
 - **Gruppen & Benutzer**: Verschachtelungstiefe (zyklensicher), Mitgliedschafts-Zeitleiste (Replikationsmetadaten), UPN-Konflikte, Manager-Ketten, Mehrfache E-Mail-Adressen, AdminCount-Anomalien, Namenskonventionen (anpassbar über `$Global:EasyADNamingConvention`)
 - **Computer**: Vertrauensstellungsfehler, IPv6-Bereitschaft, Computer-Lebenszyklus (OS-Supportstatus, Alter, letzte Anmeldung), Veraltete Computerkennwörter
 - **GPO**: GPO-Backup-Status (optionaler Backup-Ordner), GPO-Versionsabweichungen (AD vs. SYSVOL), WMI-Filter, Loopback-Verarbeitung
-- **Compliance & Audit**: Audit-Policy-Compliance (DC-Baseline), Objektzugriffsüberwachung (SACLs), Privilegierte Operationen, Kontosperrungen (4740 + Aufrufer), Anmeldetrends, Kontoerstellungstrends, Gruppenänderungen (30 Tage), Kennwortwechsel-Häufigkeit, PCI-DSS (PASS/FAIL)
+- **Compliance & Audit**: Audit-Policy-Compliance (DC-Baseline), Objektzugriffsüberwachung (SACLs), Privilegierte Operationen, Kontosperrungen (4740 + Aufrufer), Anmeldetrends, Kontoerstellungstrends, Kennwortwechsel-Häufigkeit, PCI-DSS (PASS/FAIL)
 - **DNS & Netzwerk**: Veraltete DNS-Einträge, Dynamische DNS-Registrierung, Subnetzzuordnung, Replikationslatenz, Standortverknüpfungskosten
 - **Integration**: Exchange-Attribute/-Schema, Entra ID (Azure AD) Connect-Konten, Custom Attributes (extensionAttribute1–15)
 - **Visualisierungs-Tabs**: Netzwerktopologie, Security-HeatMap und Report Builder (Benutzer-/Computer-/Gruppenfelder)
@@ -365,6 +376,11 @@ Alle bisherigen Platzhalter-Buttons liefern jetzt echte Reports (Eventlog-Abfrag
 ## 📈 Versionshistorie
 
 > Detaillierte Änderungen: [CHANGELOG.md](CHANGELOG.md)
+
+### v0.7.0
+- Neue Reports: DC Hardening, Domain Security Settings, Shadow Credentials, dMSA / BadSuccessor, Primary Group Anomalies, LAPS Permissions; Exposed Credentials findet auch GPP-Kennwörter in SYSVOL
+- 13 doppelte oder irreführende Reports entfernt
+- Reports mit genau einem Treffer werden angezeigt (bisher „keine Ergebnisse“); privilegierte Gruppen werden auch in deutschen Domänen gefunden
 
 ### v0.6.10
 - Exporte heißen wie der Bereich, z. B. `Locked_Users_20261230_101500.csv`
@@ -520,7 +536,7 @@ Dieses Projekt ist unter der MIT-Lizenz lizenziert - siehe [LICENSE](../LICENSE)
 | Inactive Users | Lists users inactive for specified period | Listet inaktive Benutzer für einen bestimmten Zeitraum auf |
 | Password Expiring | Shows users with expiring passwords | Zeigt Benutzer mit ablaufenden Passwörtern an |
 | Password Never Expires | Lists users with non-expiring passwords | Listet Benutzer mit nicht ablaufenden Passwörtern auf |
-| Stale Passwords | Shows users who haven't changed passwords recently | Zeigt Benutzer, die ihre Passwörter lange nicht geändert haben |
+| Old / Never Changed Passwords | Passwords older than 180 days or never changed | Kennwörter älter als 180 Tage oder nie geändert |
 | Administrative Accounts | Lists all administrative user accounts | Listet alle administrativen Benutzerkonten auf |
 | Never Logged On | Shows users who have never logged in | Zeigt Benutzer, die sich noch nie angemeldet haben |
 | Users by Department | Groups users by their department | Gruppiert Benutzer nach ihrer Abteilung |
@@ -548,6 +564,14 @@ Dieses Projekt ist unter der MIT-Lizenz lizenziert - siehe [LICENSE](../LICENSE)
 | Weak Password Policies | Analyzes password policy weaknesses | Analysiert Schwächen in Passwortrichtlinien |
 | Permission Analysis | Reviews object permissions and delegations | Überprüft Objektberechtigungen und Delegierungen |
 | DCSync Rights | Shows accounts with DCSync permissions | Zeigt Konten mit DCSync-Berechtigungen |
+| DC Hardening | LDAP signing, channel binding, SMB, NTLM, LSA, print spooler per DC | LDAP-Signierung, Channel Binding, SMB, NTLM, LSA, Druckwarteschlange je DC |
+| Domain Security Settings | Machine account quota, recycle bin, dSHeuristics, functional levels, krbtgt | Computerkonto-Kontingent, Papierkorb, dSHeuristics, Funktionsebenen, krbtgt |
+| Shadow Credentials | Accounts with registered keys | Konten mit hinterlegten Schlüsseln |
+| dMSA / BadSuccessor | Delegated MSAs and principals able to create them | Delegierte MSAs und Konten, die sie anlegen dürfen |
+| Primary Group Anomalies | Non-default primary groups | Abweichende primäre Gruppen |
+| LAPS Permissions | Who can read LAPS passwords | Wer LAPS-Kennwörter lesen darf |
+| Exposed Credentials | GPP passwords in SYSVOL, password attributes, account flags | GPP-Kennwörter in SYSVOL, Kennwortattribute, Kontoeinstellungen |
+| Account Restrictions | Workstation, logon hour, expiration and delegation limits | Einschränkungen auf Arbeitsstationen, Zeiten, Ablauf, Delegierung |
 | SID History Abuse | Detects potential SID history abuse | Erkennt potenziellen SID-Verlauf-Missbrauch |
 | Compromise Indicators | Identifies signs of potential compromise | Identifiziert Anzeichen möglicher Kompromittierung |
 | Authentication Protocols | Analyzes authentication protocol usage | Analysiert Nutzung von Authentifizierungsprotokollen |

@@ -108,6 +108,24 @@ Erneute Prüfung aller Module nach Pull Request [#1](https://github.com/PS-PhinI
 
 ---
 
+## Dritte Audit-Runde (30.12.2026)
+
+Prüfung auf Sicherheit, Fehler, Lücken und Performance sowie auf fehlende und überflüssige Reports ([Pull Request #3](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/3)). Dieser Abschnitt umfasst **ActiveDirectory_Audit**; die übrigen Module folgen in einem eigenen Pull Request.
+
+| Bereich | Befund | Status |
+|---------|--------|--------|
+| Funktionen | Reports mit genau einem Treffer zeigten „keine Ergebnisse“ (über 100 Stellen) | ✅ Behoben (0.7.0) |
+| Sicherheit | DCSync Rights übersah Vollzugriff und „Alle erweiterten Rechte“ auf dem Domänenobjekt | ✅ Behoben (0.7.0) |
+| Sicherheit | Privilegierte Gruppen wurden über englische Namen gesucht und in deutschen Domänen teils nicht gefunden | ✅ Behoben (0.7.0) – Auswertung über SIDs |
+| Funktionen | Authentication Protocol Analysis mit simulierten Daten; GPO-Konflikte ohne Wertvergleich; falsche Trust-, RID- und Kennwortablaufwerte | ✅ Behoben (0.7.0) |
+| Performance | Abfragen je Gruppe, Benutzer oder Computer; Laden aller Objekte mit Filterung im Skript | ✅ Behoben (0.7.0) |
+| Report-Abdeckung | Fehlend: DC-Härtung, domänenweite Einstellungen, Shadow Credentials, dMSA/BadSuccessor, primäre Gruppen, LAPS-Leserechte, GPP-Kennwörter in SYSVOL, letzte AD-Sicherung | ✅ Ergänzt (0.7.0) |
+| Report-Abdeckung | Überflüssig: 13 doppelte oder fachlich falsche Reports | ✅ Entfernt (0.7.0) – Zuordnung im [Changelog](ActiveDirectory_Audit/CHANGELOG.md) |
+
+**Prüfergebnis:** 0 Parserfehler, PSScriptAnalyzer ohne Fehler der Stufe „Error“, alle 145 Report-Buttons mit Steuerelement und Handler verbunden. Neue und wesentlich geänderte Reports wurden mit simulierten AD-Daten unter PowerShell 7 getestet. **Nicht geprüft:** Oberfläche unter Windows und Abfragen gegen eine echte Domäne.
+
+---
+
 ## Empfehlungen
 
 1. Skripte nach Prüfung **neu signieren** und kompilierte Versionen ausschließlich als **GitHub Release** veröffentlichen.

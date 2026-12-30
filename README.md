@@ -22,7 +22,7 @@ Das Repository ist in eigenständige Module unterteilt, die spezifische Audit-Au
 
 | Modul | Zweck | Skript | Version | Doku |
 |-------|-------|--------|---------|------|
-| [`ActiveDirectory_Audit`](ActiveDirectory_Audit/) | Active Directory Reporting & Security-Analyse | [`ActiveDirectory_Audit.ps1`](ActiveDirectory_Audit/ActiveDirectory_Audit.ps1) | 0.6.10 | [README](ActiveDirectory_Audit/README.md) · [CHANGELOG](ActiveDirectory_Audit/CHANGELOG.md) |
+| [`ActiveDirectory_Audit`](ActiveDirectory_Audit/) | Active Directory Reporting & Security-Analyse | [`ActiveDirectory_Audit.ps1`](ActiveDirectory_Audit/ActiveDirectory_Audit.ps1) | 0.7.0 | [README](ActiveDirectory_Audit/README.md) · [CHANGELOG](ActiveDirectory_Audit/CHANGELOG.md) |
 | [`WindowsServer_Audit`](WindowsServer_Audit/) | Windows Server Audit | [`WindowsServer_Audit.ps1`](WindowsServer_Audit/WindowsServer_Audit.ps1) | 0.4.6 | [README](WindowsServer_Audit/README.md) · [CHANGELOG](WindowsServer_Audit/CHANGELOG.md) |
 | [`Application_Audit`](Application_Audit/) | Software-/Client-Audit | [`Application_Audit.ps1`](Application_Audit/Application_Audit.ps1) | 0.0.5 | [README](Application_Audit/README.md) · [CHANGELOG](Application_Audit/CHANGELOG.md) |
 | [`Connections_Audit`](Connections_Audit/) | Netzwerkverbindungs-Monitor | [`Connections_Audit.ps1`](Connections_Audit/Connections_Audit.ps1) | 0.0.9 | [README](Connections_Audit/README.md) · [CHANGELOG](Connections_Audit/CHANGELOG.md) |
@@ -98,7 +98,7 @@ The repository is divided into standalone modules handling specific audit tasks:
 
 | Module | Purpose | Script | Version | Docs |
 |--------|---------|--------|---------|------|
-| [`ActiveDirectory_Audit`](ActiveDirectory_Audit/) | Active Directory reporting & security analysis | [`ActiveDirectory_Audit.ps1`](ActiveDirectory_Audit/ActiveDirectory_Audit.ps1) | 0.6.10 | [README](ActiveDirectory_Audit/README.md) · [CHANGELOG](ActiveDirectory_Audit/CHANGELOG.md) |
+| [`ActiveDirectory_Audit`](ActiveDirectory_Audit/) | Active Directory reporting & security analysis | [`ActiveDirectory_Audit.ps1`](ActiveDirectory_Audit/ActiveDirectory_Audit.ps1) | 0.7.0 | [README](ActiveDirectory_Audit/README.md) · [CHANGELOG](ActiveDirectory_Audit/CHANGELOG.md) |
 | [`WindowsServer_Audit`](WindowsServer_Audit/) | Windows Server audit | [`WindowsServer_Audit.ps1`](WindowsServer_Audit/WindowsServer_Audit.ps1) | 0.4.6 | [README](WindowsServer_Audit/README.md) · [CHANGELOG](WindowsServer_Audit/CHANGELOG.md) |
 | [`Application_Audit`](Application_Audit/) | Software / client audit | [`Application_Audit.ps1`](Application_Audit/Application_Audit.ps1) | 0.0.5 | [README](Application_Audit/README.md) · [CHANGELOG](Application_Audit/CHANGELOG.md) |
 | [`Connections_Audit`](Connections_Audit/) | Network connections monitor | [`Connections_Audit.ps1`](Connections_Audit/Connections_Audit.ps1) | 0.0.9 | [README](Connections_Audit/README.md) · [CHANGELOG](Connections_Audit/CHANGELOG.md) |

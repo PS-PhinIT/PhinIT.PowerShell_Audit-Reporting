@@ -4,13 +4,26 @@ Repository-weite Änderungen. Modulspezifische Änderungen stehen in der jeweili
 
 | Modul | Aktuelle Version | Changelog |
 |-------|------------------|-----------|
-| ActiveDirectory_Audit | 0.6.10 | [ActiveDirectory_Audit/CHANGELOG.md](ActiveDirectory_Audit/CHANGELOG.md) |
+| ActiveDirectory_Audit | 0.7.0 | [ActiveDirectory_Audit/CHANGELOG.md](ActiveDirectory_Audit/CHANGELOG.md) |
 | WindowsServer_Audit (WindowsServer_Audit) | 0.4.6 | [WindowsServer_Audit/CHANGELOG.md](WindowsServer_Audit/CHANGELOG.md) |
 | Application_Audit | 0.0.5 | [Application_Audit/CHANGELOG.md](Application_Audit/CHANGELOG.md) |
 | Connections_Audit | 0.0.9 | [Connections_Audit/CHANGELOG.md](Connections_Audit/CHANGELOG.md) |
 
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). Repository-Einträge sind nach Datum und Pull Request benannt.
 Grundlage sind die [Pull Requests](https://github.com/PS-PhinIT/PhinIT.PowerShell_Auditing-Reporting/pulls?q=is%3Apr) des Repositorys; der Stand vor dem ersten Pull Request (Erstimport) wurde aus der Git-Historie rekonstruiert.
+
+## 2026-12-30 – Pull Request [#3](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/3): Dritte Audit-Runde – ActiveDirectory_Audit
+
+Ergebnisse in [AUDIT.md](AUDIT.md#dritte-audit-runde-30122026), Details im [Modul-Changelog](ActiveDirectory_Audit/CHANGELOG.md).
+
+### Hinzugefügt
+- **ActiveDirectory_Audit 0.7.0:** sechs neue Reports (DC Hardening, Domain Security Settings, Shadow Credentials, dMSA / BadSuccessor, Primary Group Anomalies, LAPS Permissions); Exposed Credentials und Backup Readiness erweitert.
+
+### Entfernt
+- **ActiveDirectory_Audit 0.7.0:** 13 doppelte oder fachlich falsche Reports.
+
+### Behoben
+- **ActiveDirectory_Audit 0.7.0:** Reports mit genau einem Treffer zeigten „keine Ergebnisse“; simulierte bzw. falsche Werte in mehreren Sicherheitsreports; privilegierte Gruppen in deutschen Domänen.
 
 ## 2026-12-30 – Pull Request [#1](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/1): Export-Dateinamen nach Bereich
 
