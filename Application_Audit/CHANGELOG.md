@@ -6,6 +6,13 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Ve
 > **Hinweis zur Herkunft:** 0.0.1 ist der Stand des Repository-Imports (19.01.2026, Datum aus dem Skript-Header).
 > Ab 0.0.2 entspricht jeder Eintrag einem Pull Request (siehe Verweis unter der Version).
 
+## [0.1.1] – 30.12.2026
+
+Pull Request: [#8](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/8) – Gesamtbericht und fünfte Audit-Runde.
+
+### Hinzugefügt
+- **Gesamtbericht:** Der Button fragt Zielordner und Format (CSV, HTML oder beides) ab, erfasst alle Kategorien unabhängig von der Auswahl und legt je Kategorie eine eigene Datei sowie eine Übersicht ab. Der Filter „Windows-/Microsoft-Programme ausschließen“ gilt auch hier.
+
 ## [0.1.0] – 30.12.2026
 
 Pull Request: [#5](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/5) – dritte Audit-Runde.

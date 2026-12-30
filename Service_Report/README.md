@@ -2,13 +2,13 @@
 
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1%2B-blue)
 ![License](https://img.shields.io/badge/License-MIT-green)
-![Version](https://img.shields.io/badge/Version-0.0.3-orange)
+![Version](https://img.shields.io/badge/Version-0.0.4-orange)
 
 **Service_Report** listet alle Windows-Dienste mit ihrem Dienstkonto auf und bewertet das Risiko des verwendeten Kontos. So lassen sich Dienste mit hohen Rechten oder gespeicherten Passwörtern schnell finden.
 
 | | |
 |---|---|
-| **Version** | 0.0.3 |
+| **Version** | 0.0.4 |
 | **Stand** | 2026-12-30 |
 | **Script** | `Service_Report.ps1` |
 | **Autor** | PhinIT |

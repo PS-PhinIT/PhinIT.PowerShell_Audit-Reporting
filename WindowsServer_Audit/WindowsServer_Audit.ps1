@@ -1,7 +1,7 @@
 ﻿<#
 ================================================================================
     WindowsServer_Audit - Windows Server Audit Tool
-    Version: 0.5.1
+    Version: 0.5.2
     
     Beschreibung:
     Umfassendes Server-Audit-Tool mit moderner WPF-GUI.
@@ -16,7 +16,7 @@
 
 # Name, Version und Stand zentral – werden in Fenstertitel, Kopf-/Fußzeile, Info-Dialog und HTML-Report verwendet
 $script:AppName    = 'WindowsServer_Audit'
-$script:AppVersion = '0.5.1'
+$script:AppVersion = '0.5.2'
 $script:AppDate    = '30.12.2026'
 
 [xml]$Global:XAML = @"
@@ -634,6 +634,13 @@ $script:AppDate    = '30.12.2026'
                                 Style="{StaticResource ModernButton}"
                                 ToolTip="Aktuelle Ergebnisse als HTML-Report speichern" />
                             <Button
+                                x:Name="ButtonFullReport"
+                                Margin="0,0,8,0"
+                                Padding="8,4"
+                                Content="Gesamtbericht"
+                                Style="{StaticResource ModernButton}"
+                                ToolTip="Alle Audits nacheinander ausführen und je Bereich eine Datei (CSV, HTML oder beides) in einem Ordner ablegen" />
+                            <Button
                                 x:Name="ButtonClearOutput"
                                 Padding="8,4"
                                 Content="Clear Results"
@@ -769,9 +776,10 @@ $script:LastAuditTitle = $null
 
 # Hintergrund-Audit (Runspace) – laufender Auftrag, Poll-Timer und alle Audit-Buttons (werden während eines Laufs deaktiviert)
 $script:AuditJob = $null
+$script:FullReport = $null
 $script:AuditTimer = New-Object System.Windows.Threading.DispatcherTimer
 $script:AuditTimer.Interval = [TimeSpan]::FromMilliseconds(250)
-$script:NonAuditButtons = @("ButtonExportCSV", "ButtonExportHTML", "ButtonClearOutput", "ButtonHelp", "ButtonAbout")
+$script:NonAuditButtons = @("ButtonExportCSV", "ButtonExportHTML", "ButtonFullReport", "ButtonClearOutput", "ButtonHelp", "ButtonAbout")
 $script:AuditButtons = @(
     $Global:XAML.SelectNodes("//*[local-name()='Button']") |
         ForEach-Object { $_.GetAttribute("Name", "http://schemas.microsoft.com/winfx/2006/xaml") } |
@@ -938,7 +946,10 @@ function Set-StatusIndicator {
 
 function Set-AuditUiBusy {
     param([bool]$Busy)
+    # Während des Gesamtberichts bleiben die Audits auch zwischen zwei Bereichen gesperrt
+    if ($null -ne $script:FullReport) { $Busy = $true }
     foreach ($button in $script:AuditButtons) { $button.IsEnabled = -not $Busy }
+    foreach ($name in @("ButtonExportCSV", "ButtonExportHTML", "ButtonClearOutput")) { $window.FindName($name).IsEnabled = $null -eq $script:FullReport }
     $AuditProgressBar.IsIndeterminate = $Busy
     $AuditProgressBar.Visibility = if ($Busy) { [System.Windows.Visibility]::Visible } else { [System.Windows.Visibility]::Collapsed }
     $window.Cursor = if ($Busy) { [System.Windows.Input.Cursors]::AppStarting } else { $null }
@@ -1022,6 +1033,7 @@ function Complete-AuditJob {
     # Erst jetzt übernehmen: Bis hierhin zeigt die Tabelle noch die Ergebnisse des vorherigen Audits
     $script:LastAuditTitle = $job.Title
     $hadError = $false
+    $errors = @()
     try {
         $results = $job.PowerShell.EndInvoke($job.Handle)
         $data = @($results | Where-Object { $null -ne $_ })
@@ -1049,6 +1061,11 @@ function Complete-AuditJob {
         Remove-AuditJob
         Set-AuditUiBusy $false
         if ($hadError) { Set-StatusIndicator -State Error }
+    }
+
+    if ($null -ne $script:FullReport) {
+        Save-FullReportItem -Rows $DataGridResults.ItemsSource -Errors $errors -Seconds $elapsed
+        Step-FullReport
     }
 }
 
@@ -1184,6 +1201,7 @@ function Get-StorageSummary {
                 "Gesamt GB" = $total
                 "Belegt GB" = $used
                 "Frei %" = $freePercent
+                "Bewertung" = if (-not ($disk.Size -gt 0)) { "Info" } elseif ($freePercent -lt 5) { "Risiko: unter 5 % frei" } elseif ($freePercent -lt 15) { "Prüfen: unter 15 % frei" } else { "OK" }
             })
         }
         return $data | ForEach-Object { [PSCustomObject]$_ }
@@ -1358,7 +1376,7 @@ function Get-InstalledPrograms {
         $programs = Get-ItemProperty -Path $uninstallPaths -ErrorAction SilentlyContinue |
             Where-Object { -not [string]::IsNullOrWhiteSpace($_.DisplayName) } |
             Select-Object @{Name='Name';Expression={$_.DisplayName}}, @{Name='Version';Expression={$_.DisplayVersion}}, @{Name='Vendor';Expression={$_.Publisher}} |
-            Sort-Object Name -Unique
+            Sort-Object Name, Version, Vendor -Unique
         return $programs | ForEach-Object { [PSCustomObject]@{"Name" = $_.Name; "Version" = $_.Version; "Vendor" = $_.Vendor} }
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
@@ -1587,20 +1605,27 @@ function Get-LocalGroups {
 
 function Get-PrivilegeAudit {
     try {
-        $events = @(Get-AuditWinEvent -FilterHashtable @{LogName='Security'; ID=4672,4673,4674} -MaxEvents 500)
+        $events = @(Get-AuditWinEvent -FilterHashtable @{LogName='Security'; ID=4672,4673,4674} -MaxEvents 5000)
         if ($events.Count -eq 0) {
             return @([PSCustomObject]@{"Information" = "Keine Privilege-Audit Events gefunden"})
         }
-        return $events | ForEach-Object {
-            $d = Get-AuditEventData -EventRecord $_
+        # Anmeldungen von SYSTEM, Dienst-, Computer- und Desktopkonten verdecken sonst die Benutzerkonten
+        $rows = foreach ($event in $events) {
+            $d = Get-AuditEventData -EventRecord $event
+            if ("$($d['SubjectUserSid'])" -match '^S-1-5-(18|19|20|80-.+|82-.+|90-.+|96-.+)$' -or "$($d['SubjectUserName'])".EndsWith('$')) { continue }
             [PSCustomObject]@{
-                "Zeit" = $_.TimeCreated
-                "ID" = $_.Id
+                "Zeit" = $event.TimeCreated
+                "ID" = $event.Id
                 "Benutzer" = "$($d['SubjectDomainName'])\$($d['SubjectUserName'])".Trim('\')
                 "Rechte" = ("$($d['PrivilegeList'])" -replace '\s+', ' ').Trim()
                 "Prozess" = $d['ProcessName']
             }
         }
+        $rows = @($rows | Select-Object -First 500)
+        if ($rows.Count -eq 0) {
+            return @([PSCustomObject]@{"Information" = "Keine Ereignisse von Benutzerkonten in den letzten $($events.Count) Privilege-Audit Events gefunden"})
+        }
+        return $rows
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
     }
@@ -2811,27 +2836,22 @@ function Get-DHCPFailover {
 # HTML EXPORT FUNCTIONS
 # ============================================================================
 
-function Export-AuditResultsToHtml {
+# Erstellt den HTML-Report als Text. -LinkFiles gibt Dateinamen als Link aus (Übersicht des Gesamtberichts)
+function ConvertTo-AuditHtml {
     param(
         [string]$Title,
         [PSObject[]]$Data,
-        [string]$Category
+        [string]$Category,
+        [switch]$LinkFiles
     )
+    # HTML-Encoding aller dynamischen Werte im Berichtskopf (Schutz vor HTML-Injection/XSS)
+    $encTitle = [System.Net.WebUtility]::HtmlEncode($Title)
+    $encCategory = [System.Net.WebUtility]::HtmlEncode($Category)
+    $encServer = [System.Net.WebUtility]::HtmlEncode($env:COMPUTERNAME)
+    $encDomain = [System.Net.WebUtility]::HtmlEncode([System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().DomainName)
     
-    try {
-        if ($null -eq $Data -or $Data.Count -eq 0) {
-            [System.Windows.MessageBox]::Show("Keine Daten zum Exportieren vorhanden!", "Warnung", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Warning)
-            return $false
-        }
-        
-        # HTML-Encoding aller dynamischen Werte im Berichtskopf (Schutz vor HTML-Injection/XSS)
-        $encTitle = [System.Net.WebUtility]::HtmlEncode($Title)
-        $encCategory = [System.Net.WebUtility]::HtmlEncode($Category)
-        $encServer = [System.Net.WebUtility]::HtmlEncode($env:COMPUTERNAME)
-        $encDomain = [System.Net.WebUtility]::HtmlEncode([System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().DomainName)
-        
-        # HTML Header mit modernem Styling
-        $htmlHeader = @"
+    # HTML Header mit modernem Styling
+    $htmlHeader = @"
 <!DOCTYPE html>
 <html lang="de">
 <head>
@@ -2942,11 +2962,11 @@ function Export-AuditResultsToHtml {
             </div>
 "@
 
-        # Tabelle mit Daten konvertieren (ConvertTo-Html kodiert Zellwerte selbst)
-        $htmlTable = ($Data | ConvertTo-Html -Fragment -As Table) -join "`r`n"
-        
-        # HTML Footer
-        $htmlFooter = @"
+    # Tabelle mit Daten konvertieren (ConvertTo-Html kodiert Zellwerte selbst)
+    $htmlTable = ($Data | ConvertTo-Html -Fragment -As Table) -join "`r`n"
+    
+    # HTML Footer
+    $htmlFooter = @"
         </div>
         <div class="footer">
             <p>$($script:AppName) v$($script:AppVersion) © PhinIT | Generiert: $(Get-Date -Format 'dd.MM.yyyy HH:mm:ss')</p>
@@ -2955,7 +2975,23 @@ function Export-AuditResultsToHtml {
 </body>
 </html>
 "@
+    if ($LinkFiles) { $htmlTable = $htmlTable -replace '<td>([\p{L}\p{Nd}_-]+\.(?:csv|html))</td>', '<td><a href="$1">$1</a></td>' }
+    return ($htmlHeader + "`r`n" + $htmlTable + "`r`n" + $htmlFooter)
+}
 
+function Export-AuditResultsToHtml {
+    param(
+        [string]$Title,
+        [PSObject[]]$Data,
+        [string]$Category
+    )
+    
+    try {
+        if ($null -eq $Data -or $Data.Count -eq 0) {
+            [System.Windows.MessageBox]::Show("Keine Daten zum Exportieren vorhanden!", "Warnung", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Warning)
+            return $false
+        }
+        
         # Dateiname entspricht dem Bereich
         $fileName = Get-ExportFileName -Area $Title -Extension 'html'
         
@@ -2967,8 +3003,7 @@ function Export-AuditResultsToHtml {
         $dialog.InitialDirectory = [Environment]::GetFolderPath("Desktop")
         
         if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
-            $fullContent = $htmlHeader + "`r`n" + $htmlTable + "`r`n" + $htmlFooter
-            $fullContent | Out-File -FilePath $dialog.FileName -Encoding UTF8 -Force
+            ConvertTo-AuditHtml -Title $Title -Data $Data -Category $Category | Out-File -FilePath $dialog.FileName -Encoding UTF8 -Force
             
             [System.Windows.MessageBox]::Show("HTML-Export erfolgreich!`n`nDatei: $($dialog.FileName)", "Erfolg", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Information)
             
@@ -2987,6 +3022,182 @@ function Export-AuditResultsToHtml {
         [System.Windows.MessageBox]::Show("HTML-Export Fehler: $_", "Fehler", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Error)
         return $false
     }
+}
+
+# ============================================================================
+# GESAMTBERICHT – alle Audits nacheinander ausführen und speichern
+# ============================================================================
+
+# Fragt das Format des Gesamtberichts ab; leere Rückgabe = abgebrochen
+function Show-FullReportFormatDialog {
+    param(
+        [int]$ReportCount,
+        [string]$Folder
+    )
+    [xml]$dialogXaml = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Gesamtbericht" Width="460" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI" Background="White">
+    <StackPanel Margin="20">
+        <TextBlock x:Name="TextInfo" TextWrapping="Wrap" Margin="0,0,0,14" />
+        <TextBlock Text="In welchem Format sollen die Berichte gespeichert werden?" FontWeight="SemiBold" Margin="0,0,0,8" />
+        <RadioButton x:Name="RadioCsv" Content="CSV" Margin="0,0,0,6" />
+        <RadioButton x:Name="RadioHtml" Content="HTML" Margin="0,0,0,6" />
+        <RadioButton x:Name="RadioBoth" Content="CSV und HTML" IsChecked="True" Margin="0,0,0,18" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button x:Name="ButtonStart" Content="Starten" Width="100" Height="30" Margin="0,0,8,0" IsDefault="True" />
+            <Button Content="Abbrechen" Width="100" Height="30" IsCancel="True" />
+        </StackPanel>
+    </StackPanel>
+</Window>
+'@
+    $dialog = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $dialogXaml))
+    $dialog.Owner = $window
+    $dialog.FindName('TextInfo').Text = "$ReportCount Bereiche werden nacheinander ausgewertet und einzeln gespeichert unter:`n$Folder`n`nIn großen Umgebungen kann das länger dauern. Der Lauf lässt sich zwischen zwei Bereichen abbrechen."
+    $dialog.FindName('ButtonStart').Tag = $dialog
+    $dialog.FindName('ButtonStart').Add_Click({ param($s, $e) $s.Tag.DialogResult = $true })
+    if ($dialog.ShowDialog() -ne $true) { return @() }
+    if ($dialog.FindName('RadioCsv').IsChecked) { return @('CSV') }
+    if ($dialog.FindName('RadioHtml').IsChecked) { return @('HTML') }
+    return @('CSV', 'HTML')
+}
+
+# Alle Audits der Seitenleiste in Anzeigereihenfolge. Neue Buttons sind dadurch automatisch Teil des Gesamtberichts.
+function Get-FullReportItem {
+    foreach ($node in $Global:XAML.SelectNodes("//*[local-name()='Expander']//*[local-name()='Button']")) {
+        $button = $window.FindName($node.GetAttribute("Name", "http://schemas.microsoft.com/winfx/2006/xaml"))
+        if ($script:AuditButtons -notcontains $button) { continue }
+        [PSCustomObject]@{
+            Category = ($node.SelectSingleNode("ancestor::*[local-name()='Expander'][1]").GetAttribute('Header') -replace '^[^\p{L}]+', '')
+            Area     = [string]$button.Content
+            Button   = $button
+        }
+    }
+}
+
+# Speichert das Ergebnis des aktuellen Bereichs. Reine Hinweis- oder Fehlerzeilen landen nur in der Übersicht.
+function Save-FullReportItem {
+    param([AllowNull()]$Rows, [string[]]$Errors, [double]$Seconds)
+    $report = $script:FullReport
+    $item = $report.Items[$report.Index]
+    $entry = [PSCustomObject][ordered]@{
+        Nr = $report.Index + 1; Kategorie = $item.Category; Bereich = $item.Area; Status = 'OK'
+        Anzahl = 0; CSV = '-'; HTML = '-'; DauerSekunden = [math]::Round($Seconds, 1); Hinweis = ''
+    }
+    $report.Overview.Add($entry)
+    if ($report.Cancel) { $entry.Status = 'Abgebrochen'; return }
+
+    $notes = [System.Collections.Generic.List[string]]::new()
+    $data = @(foreach ($row in $Rows) {
+        $columns = @($row.PSObject.Properties.Name)
+        if ($columns.Count -eq 1 -and $columns[0] -in @('Fehler', 'Information')) {
+            $notes.Add([string]$row.($columns[0]))
+            if ($columns[0] -eq 'Fehler') { $entry.Status = 'Fehler' }
+        } else { $row }
+    })
+    foreach ($message in $Errors) { $notes.Add($message); $entry.Status = 'Fehler' }
+    $entry.Anzahl = $data.Count
+    if ($data.Count -eq 0 -and $entry.Status -eq 'OK') { $entry.Status = 'Keine Daten' }
+
+    if ($data.Count -gt 0) {
+        try {
+            if ($report.Formats -contains 'CSV') {
+                $name = Get-ExportFileName -Area $item.Area -Extension 'csv'
+                $data | ConvertTo-CsvSafeObject | Export-Csv -LiteralPath (Join-Path $report.Folder $name) -Encoding UTF8 -NoTypeInformation -ErrorAction Stop
+                $entry.CSV = $name
+            }
+            if ($report.Formats -contains 'HTML') {
+                $name = Get-ExportFileName -Area $item.Area -Extension 'html'
+                ConvertTo-AuditHtml -Title $item.Area -Data $data -Category $item.Category | Out-File -LiteralPath (Join-Path $report.Folder $name) -Encoding UTF8 -ErrorAction Stop
+                $entry.HTML = $name
+            }
+        } catch {
+            $entry.Status = 'Fehler'
+            $notes.Add("Speichern fehlgeschlagen: $($_.Exception.Message)")
+        }
+    }
+    $entry.Hinweis = @($notes | Select-Object -Unique) -join ' | '
+}
+
+# Startet den nächsten Bereich; nach dem letzten (oder nach Abbruch) wird die Übersicht geschrieben
+function Step-FullReport {
+    $report = $script:FullReport
+    while (-not $report.Cancel -and $report.Index + 1 -lt $report.Items.Count) {
+        $report.Index++
+        $item = $report.Items[$report.Index]
+        $window.FindName("ButtonFullReport").Content = "Abbrechen ($($report.Index + 1)/$($report.Items.Count))"
+        $item.Button.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+        if ($null -ne $script:AuditJob) { return }
+        # Start fehlgeschlagen: Die Tabelle enthält die Fehlermeldung
+        Save-FullReportItem -Rows $DataGridResults.ItemsSource -Errors @() -Seconds 0
+    }
+    Complete-FullReport
+}
+
+function Complete-FullReport {
+    $report = $script:FullReport
+    # Nicht mehr ausgeführte Bereiche in der Übersicht aufführen
+    for ($i = $report.Index + 1; $i -lt $report.Items.Count; $i++) {
+        $report.Index = $i
+        Save-FullReportItem -Rows $null -Errors @() -Seconds 0
+    }
+    $script:FullReport = $null
+    Set-AuditUiBusy $false
+    $window.FindName("ButtonFullReport").Content = 'Gesamtbericht'
+
+    $overview = $report.Overview.ToArray()
+    $summary = "Gesamtbericht $(if ($report.Cancel) { 'abgebrochen' } else { 'abgeschlossen' }): " +
+        ((@($overview | Group-Object Status | ForEach-Object { "$($_.Count) $($_.Name)" })) -join ', ')
+    try {
+        if ($report.Formats -contains 'CSV') {
+            $overview | ConvertTo-CsvSafeObject | Export-Csv -LiteralPath (Join-Path $report.Folder (Get-ExportFileName -Area '00_Uebersicht' -Extension 'csv')) -Encoding UTF8 -NoTypeInformation -ErrorAction Stop
+        }
+        if ($report.Formats -contains 'HTML') {
+            ConvertTo-AuditHtml -Title 'Gesamtbericht (Übersicht)' -Data $overview -Category 'Alle Bereiche' -LinkFiles |
+                Out-File -LiteralPath (Join-Path $report.Folder (Get-ExportFileName -Area '00_Uebersicht' -Extension 'html')) -Encoding UTF8 -ErrorAction Stop
+        }
+    } catch {
+        $summary += ". Übersicht konnte nicht gespeichert werden: $($_.Exception.Message)"
+        Set-StatusIndicator -State Error
+    }
+    Update-Output $overview
+    $script:LastAuditTitle = 'Gesamtbericht'
+    Update-Status "$summary. Ordner: $($report.Folder)"
+    [System.Windows.MessageBox]::Show("$summary.`n`nOrdner:`n$($report.Folder)", "Gesamtbericht", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Information) | Out-Null
+}
+
+# Button "Gesamtbericht": Ordner und Format abfragen, dann starten. Während des Laufs bricht der Button ab.
+function Start-FullReport {
+    if ($null -ne $script:FullReport) {
+        $script:FullReport.Cancel = $true
+        $window.FindName("ButtonFullReport").Content = 'Wird abgebrochen...'
+        if ($null -ne $script:AuditJob) { try { [void]$script:AuditJob.PowerShell.BeginStop($null, $null) } catch { Write-Verbose $_.Exception.Message } }
+        return
+    }
+    if ($null -ne $script:AuditJob) {
+        $StatusBarText.Text = "Bitte warten – es läuft bereits ein Audit ($($script:AuditJob.Status))"
+        return
+    }
+
+    $folderDialog = New-Object System.Windows.Forms.FolderBrowserDialog
+    $folderDialog.Description = "Ordner für den Gesamtbericht auswählen. Darin wird ein Unterordner mit Zeitstempel angelegt."
+    $folderDialog.ShowNewFolderButton = $true
+    if ($folderDialog.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { return }
+
+    $items = @(Get-FullReportItem)
+    $target = Join-Path $folderDialog.SelectedPath (Get-ExportFileName -Area "Gesamtbericht_$env:COMPUTERNAME")
+    $formats = @(Show-FullReportFormatDialog -ReportCount $items.Count -Folder $target)
+    if ($formats.Count -eq 0) { return }
+    try {
+        New-Item -Path $target -ItemType Directory -ErrorAction Stop | Out-Null
+    } catch {
+        [System.Windows.MessageBox]::Show("Der Ordner konnte nicht angelegt werden: $($_.Exception.Message)", "Gesamtbericht", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Error) | Out-Null
+        return
+    }
+    $script:FullReport = @{ Items = $items; Index = -1; Folder = $target; Formats = $formats; Cancel = $false; Overview = [System.Collections.Generic.List[object]]::new() }
+    Set-AuditUiBusy $true
+    Step-FullReport
 }
 
 # ============================================================================
@@ -3315,6 +3526,8 @@ $window.FindName("ButtonExportCSV").Add_Click({
     }
 })
 
+$window.FindName("ButtonFullReport").Add_Click({ Start-FullReport })
+
 $window.FindName("ButtonClearOutput").Add_Click({
     Clear-Output
     Update-Status "Output gelöscht"
@@ -3329,6 +3542,7 @@ $window.FindName("ButtonHelp").Add_Click({
         "2. Gewünschte Prüfung anklicken – das Audit läuft im Hintergrund, die Fußzeile zeigt Status und Laufzeit.`n`n" +
         "3. Ergebnisse in der Tabelle sortieren/markieren.`n`n" +
         "4. 'Export CSV' bzw. 'Export HTML' speichert die aktuellen Ergebnisse.`n`n" +
+        "5. 'Gesamtbericht' führt alle Audits nacheinander aus und speichert je Bereich eine Datei im gewählten Ordner.`n`n" +
         "Rollen-Audits (AD, DNS, DHCP, IIS, RDS, WSUS …) benötigen die jeweilige Rolle bzw. das PowerShell-Modul auf dem Server.",
         "Help",
         [System.Windows.MessageBoxButton]::OK,
@@ -3342,7 +3556,7 @@ $window.FindName("ButtonAbout").Add_Click({
         "Windows Server Audit Tool`n`n" +
         "• 115 Audits in strukturierten Kategorien`n" +
         "• Ausführung im Hintergrund (GUI bleibt bedienbar)`n" +
-        "• Export als CSV und HTML`n`n" +
+        "• Export als CSV und HTML, einzeln oder als Gesamtbericht`n`n" +
         "© PhinIT - www.phinit.de",
         "About $($script:AppName)",
         [System.Windows.MessageBoxButton]::OK,
@@ -4452,6 +4666,7 @@ $window.FindName("ButtonUpdateSettings").Add_Click({
 # Beim Schließen laufenden Hintergrund-Audit abbrechen
 $window.Add_Closing({
     $script:AuditTimer.Stop()
+    $script:FullReport = $null
     if ($null -ne $script:AuditJob) {
         try { [void]$script:AuditJob.PowerShell.BeginStop($null, $null) } catch { Write-Verbose $_.Exception.Message }
     }

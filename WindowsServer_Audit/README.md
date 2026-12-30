@@ -1,6 +1,6 @@
 # WindowsServer_Audit – WindowsServer_Audit (Windows Server Audit)
 
-![Version](https://img.shields.io/badge/Version-0.5.1-blue)
+![Version](https://img.shields.io/badge/Version-0.5.2-blue)
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1+-green)
 ![OS](https://img.shields.io/badge/OS-Windows%20Server-blue)
 
@@ -8,7 +8,7 @@
 >
 > Die Version steht nicht im Dateinamen, sondern im Skript-Header, im Fenstertitel und in der [CHANGELOG.md](CHANGELOG.md).
 >
-> **Aktuelle Version:** 0.5.1 – 30.12.2026
+> **Aktuelle Version:** 0.5.2 – 30.12.2026
 
 ## 🚀 WindowsServer_Audit - Windows Server Audit
 
@@ -35,12 +35,13 @@ Die Reports der Security Baseline und mehrere Bestandsreports enthalten eine Spa
 *   **Rollen-Erkennung:** Reports zu nicht installierten Rollen melden das statt eines Fehlers.
 *   **Hintergrundausführung** mit Fortschritt und Laufzeit; die GUI bleibt bedienbar.
 *   **HTML-/CSV-Export** mit Dateinamen nach Bereich.
+*   **Gesamtbericht:** alle Audits nacheinander ausführen und je Bereich eine Datei (CSV, HTML oder beides) plus Übersicht im gewählten Ordner ablegen.
 
 ### 🖥️ Oberfläche
 Einheitliches PhinIT-Design (Vorlage: ActiveDirectory_Audit):
 *   **Kopfzeile:** Titel mit Version, Ergebniszähler „Results“, Buttons „Help“ (Kurzanleitung) und „About“ (Version/Stand).
 *   **Sidebar (links):** Audit-Kategorien als aufklappbare Bereiche.
-*   **Ergebnis-Karte (rechts):** Tabelle der Ergebnisse mit den Buttons „Export CSV“, „Export HTML“ und „Clear Results“. Exportdateien heißen wie der Bereich, z. B. `Firewall_Rules_20261230_101500.csv`.
+*   **Ergebnis-Karte (rechts):** Tabelle der Ergebnisse mit den Buttons „Export CSV“, „Export HTML“, „Gesamtbericht“ und „Clear Results“. Exportdateien heißen wie der Bereich, z. B. `Firewall_Rules_20261230_101500.csv`.
 *   **Fußzeile:** Version/Stand, Statusanzeige (grün = bereit, gelb = Audit läuft, rot = Fehler), Fortschrittsbalken und Link zu www.phinit.de.
 
 

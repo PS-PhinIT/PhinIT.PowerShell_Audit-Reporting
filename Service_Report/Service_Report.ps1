@@ -11,9 +11,9 @@
     Der Bericht kann als HTML exportiert werden.
 
 .NOTES
-    Version: 0.0.3
+    Version: 0.0.4
     Autor:   PhinIT
-    Datum:   2026-10-14
+    Datum:   2026-12-30
 
 .EXAMPLE
     .\Service_Report.ps1
@@ -28,7 +28,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 # CONFIGURATION
 # ===========================
 
-$script:ToolVersion = '0.0.3'
+$script:ToolVersion = '0.0.4'
 
 # Hochprivilegierte Konten (Regex, case-insensitive)
 $script:CriticalAccountPatterns = @(
@@ -432,8 +432,14 @@ $CopyBtn.Add_Click({
     if ($ServiceGrid.SelectedItem) {
         $item = $ServiceGrid.SelectedItem
         $text = "$($item.Name) | $($item.DisplayName) | $($item.State) | $($item.StartMode) | $($item.ServiceAccount) | $($item.RiskLevel) | $($item.Note) | $($item.PathName)"
-        [System.Windows.Clipboard]::SetText($text)
-        [System.Windows.MessageBox]::Show("✓ In Zwischenablage kopiert!", "Erfolg", "OK", "Information") | Out-Null
+        # Die Zwischenablage kann kurzzeitig durch andere Programme gesperrt sein (z. B. RDP-Sitzungen)
+        try {
+            [System.Windows.Clipboard]::SetDataObject($text, $true)
+            [System.Windows.MessageBox]::Show("✓ In Zwischenablage kopiert!", "Erfolg", "OK", "Information") | Out-Null
+        }
+        catch {
+            [System.Windows.MessageBox]::Show("Die Zwischenablage ist gerade gesperrt. Bitte erneut versuchen.`n$($_.Exception.Message)", "Fehler", "OK", "Error") | Out-Null
+        }
     } else {
         [System.Windows.MessageBox]::Show("Bitte wählen Sie eine Zeile aus!", "Hinweis", "OK", "Warning") | Out-Null
     }

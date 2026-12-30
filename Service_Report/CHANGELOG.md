@@ -10,6 +10,13 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
+## [0.0.4] - 2026-12-30
+
+Pull Request: [#8](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/8)
+
+### 🐛 Behoben
+- „In Zwischenablage kopieren“ konnte das Tool beenden, wenn ein anderes Programm die Zwischenablage gerade gesperrt hatte.
+
 ## [0.0.3] - 2026-12-30
 
 Pull Request: [#5](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/5)
@@ -55,5 +62,5 @@ Pull Request: [#5](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reportin
 
 ---
 
-**Aktuelle Version:** 0.0.3  
+**Aktuelle Version:** 0.0.4  
 **Autor:** PhinIT
