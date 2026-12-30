@@ -1,7 +1,7 @@
 ﻿<#
 ================================================================================
     ActiveDirectory_Audit - Active Directory Reporting Tool
-    Version: 0.7.3
+    Version: 0.7.4
     
     Beschreibung:
     Umfassendes Reporting-Tool für Active Directory mit moderner WPF-GUI.
@@ -23,7 +23,7 @@ FEATURES:
     - OU-Struktur und GPO-Übersichten
     - Privilegierte Gruppen-Monitoring
     - Export nach CSV und HTML
-    - Gesamtbericht: alle Bereiche nacheinander in einen Ordner exportieren (CSV, HTML oder beides)
+    - Gesamtbericht: alle oder ausgewählte Bereiche nacheinander in einen Ordner exportieren (CSV, HTML oder beides)
     - Echtzeit-Statusanzeige
     - Fehlerprotokollierung
 
@@ -41,7 +41,7 @@ AUTOR:
 
 # Name, Version und Stand zentral – werden in Fenstertitel, Kopf-/Fußzeile und im Info-Dialog verwendet
 $script:AppName    = 'ActiveDirectory_Audit'
-$script:AppVersion = '0.7.3'
+$script:AppVersion = '0.7.4'
 $script:AppDate    = '30.12.2026'
 
 [xml]$Global:XAML = @"
@@ -1456,7 +1456,7 @@ $script:AppDate    = '30.12.2026'
                             Background="#FFBDBDBD"
                             Content="Gesamtbericht"
                             Style="{StaticResource ModernButton}"
-                            ToolTip="Alle Bereiche nacheinander auswerten und je Bereich eine Datei (CSV, HTML oder beides) in einem Ordner ablegen" />
+                            ToolTip="Alle oder ausgewählte Bereiche nacheinander auswerten und je Bereich eine Datei (CSV, HTML oder beides) in einem Ordner ablegen" />
                     </StackPanel>
 
                 </Grid>
@@ -16578,39 +16578,152 @@ function Invoke-ADReportExport {
     }
 }
 
-# Fragt das Format des Gesamtberichts ab; leere Rückgabe = abgebrochen
-function Show-FullReportFormatDialog {
+# Namen der Berichte, die im Gesamtbericht abgewählt wurden (gilt bis zum Beenden; neue Berichte sind dadurch immer angewählt)
+$script:FullReportExcluded = @()
+
+# Zustand des Kategorie-Kontrollkästchens: $true = alle, $false = keine, $null = teilweise
+function Get-FullReportCheckState {
+    param([object[]]$Boxes)
+    $checked = @($Boxes | Where-Object { $_.IsChecked }).Count
+    if ($checked -eq 0) { return $false }
+    if ($checked -eq $Boxes.Count) { return $true }
+    return $null
+}
+
+# Gleicht Kategorien, Zähler und Startknopf mit den angewählten Berichten ab
+function Update-FullReportSelection {
+    $state = $script:FullReportDialog
+    $total = 0
+    $selected = 0
+    foreach ($category in $state.Categories) {
+        $count = @($category.Boxes | Where-Object { $_.IsChecked }).Count
+        $category.Box.IsChecked = Get-FullReportCheckState -Boxes $category.Boxes
+        $category.Counter.Text = "$count/$($category.Boxes.Count)"
+        $total += $category.Boxes.Count
+        $selected += $count
+    }
+    $state.Info.Text = "$selected von $total Bereichen ausgewählt"
+    $state.Start.IsEnabled = $selected -gt 0
+}
+
+# Schaltet Berichte gemeinsam um; ohne -Checked: alle an, sofern mindestens einer fehlt, sonst alle aus
+function Set-FullReportSelection {
     param(
-        [int]$ReportCount,
+        [object[]]$Boxes,
+        [AllowNull()][object]$Checked = $null
+    )
+    if ($null -eq $Checked) { $Checked = (Get-FullReportCheckState -Boxes $Boxes) -ne $true }
+    foreach ($box in $Boxes) { $box.IsChecked = [bool]$Checked }
+    Update-FullReportSelection
+}
+
+# Fragt Bereiche und Format des Gesamtberichts ab; keine Rückgabe = abgebrochen
+function Show-FullReportDialog {
+    param(
+        [Parameter(Mandatory=$true)][object[]]$Items,
         [string]$Folder
     )
     [xml]$dialogXaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Gesamtbericht" Width="460" SizeToContent="Height" ResizeMode="NoResize"
+        Title="Gesamtbericht" Width="600" Height="720" MinWidth="480" MinHeight="460" ResizeMode="CanResizeWithGrip"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI" Background="White">
-    <StackPanel Margin="20">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
         <TextBlock x:Name="TextInfo" TextWrapping="Wrap" Margin="0,0,0,14" />
-        <TextBlock Text="In welchem Format sollen die Berichte gespeichert werden?" FontWeight="SemiBold" Margin="0,0,0,8" />
-        <RadioButton x:Name="RadioCsv" Content="CSV" Margin="0,0,0,6" />
-        <RadioButton x:Name="RadioHtml" Content="HTML" Margin="0,0,0,6" />
-        <RadioButton x:Name="RadioBoth" Content="CSV und HTML" IsChecked="True" Margin="0,0,0,18" />
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <DockPanel Grid.Row="1" Margin="0,0,0,8">
+            <Button x:Name="ButtonNone" DockPanel.Dock="Right" Content="Keine" Width="80" Height="26" Margin="8,0,0,0" />
+            <Button x:Name="ButtonAll" DockPanel.Dock="Right" Content="Alle" Width="80" Height="26" />
+            <TextBlock x:Name="TextSelection" FontWeight="SemiBold" VerticalAlignment="Center" />
+        </DockPanel>
+        <Border Grid.Row="2" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="6" Background="#F8FAFC">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="10,8">
+                <StackPanel x:Name="PanelCategories" />
+            </ScrollViewer>
+        </Border>
+        <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,14,0,18">
+            <TextBlock Text="Format:" FontWeight="SemiBold" Margin="0,0,14,0" />
+            <RadioButton x:Name="RadioCsv" Content="CSV" Margin="0,0,14,0" />
+            <RadioButton x:Name="RadioHtml" Content="HTML" Margin="0,0,14,0" />
+            <RadioButton x:Name="RadioBoth" Content="CSV und HTML" IsChecked="True" />
+        </StackPanel>
+        <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right">
             <Button x:Name="ButtonStart" Content="Starten" Width="100" Height="30" Margin="0,0,8,0" IsDefault="True" />
             <Button Content="Abbrechen" Width="100" Height="30" IsCancel="True" />
         </StackPanel>
-    </StackPanel>
+    </Grid>
 </Window>
 '@
     $dialog = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $dialogXaml))
     $dialog.Owner = $Global:Window
-    $dialog.FindName('TextInfo').Text = "$ReportCount Bereiche werden nacheinander ausgewertet und einzeln gespeichert unter:`n$Folder`n`nIn großen Umgebungen kann das länger dauern. Der Lauf lässt sich zwischen zwei Bereichen abbrechen."
-    $dialog.FindName('ButtonStart').Tag = $dialog
-    $dialog.FindName('ButtonStart').Add_Click({ param($s, $e) $s.Tag.DialogResult = $true })
-    if ($dialog.ShowDialog() -ne $true) { return @() }
-    if ($dialog.FindName('RadioCsv').IsChecked) { return @('CSV') }
-    if ($dialog.FindName('RadioHtml').IsChecked) { return @('HTML') }
-    return @('CSV', 'HTML')
+    $dialog.FindName('TextInfo').Text = "Die ausgewählten Bereiche werden nacheinander ausgewertet und einzeln gespeichert unter:`n$Folder`n`nIn großen Umgebungen kann das länger dauern. Der Lauf lässt sich zwischen zwei Bereichen abbrechen."
+
+    $script:FullReportDialog = @{
+        Window     = $dialog
+        Info       = $dialog.FindName('TextSelection')
+        Start      = $dialog.FindName('ButtonStart')
+        Categories = New-Object System.Collections.Generic.List[object]
+    }
+    try {
+        # Je Kategorie ein aufklappbarer Bereich mit eigenem Kontrollkästchen, darunter die einzelnen Berichte
+        $panel = $dialog.FindName('PanelCategories')
+        foreach ($categoryName in @($Items | ForEach-Object { $_.Category } | Select-Object -Unique)) {
+            $boxes = @(foreach ($item in @($Items | Where-Object { $_.Category -eq $categoryName })) {
+                $box = New-Object System.Windows.Controls.CheckBox
+                $box.Content = $item.Area
+                $box.IsChecked = $script:FullReportExcluded -notcontains $item.Button.Name
+                $box.Tag = $item
+                $box.Margin = New-Object System.Windows.Thickness 0, 3, 0, 3
+                $box.Add_Click({ Update-FullReportSelection })
+                $box
+            })
+
+            $categoryBox = New-Object System.Windows.Controls.CheckBox
+            $categoryBox.Content = $categoryName
+            $categoryBox.FontWeight = [System.Windows.FontWeights]::SemiBold
+            $categoryBox.Tag = $boxes
+            $categoryBox.Add_Click({ param($s, $e) Set-FullReportSelection -Boxes $s.Tag })
+            $counter = New-Object System.Windows.Controls.TextBlock
+            $counter.Foreground = [System.Windows.Media.Brushes]::Gray
+            $counter.Margin = New-Object System.Windows.Thickness 8, 0, 0, 0
+
+            $header = New-Object System.Windows.Controls.StackPanel
+            $header.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+            [void]$header.Children.Add($categoryBox)
+            [void]$header.Children.Add($counter)
+            $list = New-Object System.Windows.Controls.StackPanel
+            $list.Margin = New-Object System.Windows.Thickness 46, 2, 0, 6
+            foreach ($box in $boxes) { [void]$list.Children.Add($box) }
+            $expander = New-Object System.Windows.Controls.Expander
+            $expander.Header = $header
+            $expander.Content = $list
+            $expander.Margin = New-Object System.Windows.Thickness 0, 3, 0, 3
+            [void]$panel.Children.Add($expander)
+
+            $script:FullReportDialog.Categories.Add([PSCustomObject]@{ Box = $categoryBox; Counter = $counter; Boxes = $boxes })
+        }
+        Update-FullReportSelection
+
+        $dialog.FindName('ButtonAll').Add_Click({ Set-FullReportSelection -Boxes @($script:FullReportDialog.Categories | ForEach-Object { $_.Boxes }) -Checked $true })
+        $dialog.FindName('ButtonNone').Add_Click({ Set-FullReportSelection -Boxes @($script:FullReportDialog.Categories | ForEach-Object { $_.Boxes }) -Checked $false })
+        $script:FullReportDialog.Start.Add_Click({ $script:FullReportDialog.Window.DialogResult = $true })
+        if ($dialog.ShowDialog() -ne $true) { return }
+
+        $allBoxes = @($script:FullReportDialog.Categories | ForEach-Object { $_.Boxes })
+        $script:FullReportExcluded = @($allBoxes | Where-Object { -not $_.IsChecked } | ForEach-Object { $_.Tag.Button.Name })
+        [PSCustomObject]@{
+            Items   = @($allBoxes | Where-Object { $_.IsChecked } | ForEach-Object { $_.Tag })
+            Formats = if ($dialog.FindName('RadioCsv').IsChecked) { @('CSV') } elseif ($dialog.FindName('RadioHtml').IsChecked) { @('HTML') } else { @('CSV', 'HTML') }
+        }
+    } finally {
+        $script:FullReportDialog = $null
+    }
 }
 
 # Alle Berichte der Seitenleiste in Anzeigereihenfolge. Neue Buttons sind dadurch automatisch Teil des Gesamtberichts.
@@ -16637,7 +16750,9 @@ function Invoke-ADFullReport {
         [Parameter(Mandatory=$true)][string]$Folder,
         [Parameter(Mandatory=$true)][string[]]$Formats,
         [Parameter(Mandatory=$true)][scriptblock]$RunReport,
-        [scriptblock]$BeforeReport = {}
+        [scriptblock]$BeforeReport = {},
+        # Umfang für die Überschrift der Übersicht, z. B. "12 von 140 Bereichen"
+        [string]$Scope = 'alle Bereiche'
     )
     $overview = New-Object System.Collections.Generic.List[object]
     $number = 0
@@ -16678,7 +16793,7 @@ function Invoke-ADFullReport {
     }
 
     if ($Formats -contains 'CSV') { Export-ADReportCsv -Rows $overview -Path (Join-Path $Folder (Get-ExportFileName -Area '00_Uebersicht' -Extension 'csv')) }
-    if ($Formats -contains 'HTML') { Export-ADReportHtml -Rows $overview -Path (Join-Path $Folder (Get-ExportFileName -Area '00_Uebersicht' -Extension 'html')) -Area 'Gesamtbericht (Übersicht)' -LinkFiles }
+    if ($Formats -contains 'HTML') { Export-ADReportHtml -Rows $overview -Path (Join-Path $Folder (Get-ExportFileName -Area '00_Uebersicht' -Extension 'html')) -Area "Gesamtbericht (Übersicht, $Scope)" -LinkFiles }
     return $overview.ToArray()
 }
 
@@ -16695,10 +16810,13 @@ function Start-ADFullReport {
     $folderDialog.ShowNewFolderButton = $true
     if ($folderDialog.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { return }
 
-    $items = @(Get-ADFullReportItem)
+    $allItems = @(Get-ADFullReportItem)
     $target = Join-Path $folderDialog.SelectedPath (Get-ExportFileName -Area 'Gesamtbericht')
-    $formats = @(Show-FullReportFormatDialog -ReportCount $items.Count -Folder $target)
-    if ($formats.Count -eq 0) { return }
+    $selection = Show-FullReportDialog -Items $allItems -Folder $target
+    if ($null -eq $selection) { return }
+    $items = @($selection.Items)
+    $formats = @($selection.Formats)
+    $scope = if ($items.Count -lt $allItems.Count) { "$($items.Count) von $($allItems.Count) Bereichen" } else { 'alle Bereiche' }
 
     $lockedControls = @($Global:ReportSidebar, $Global:ButtonQueryAD, $Global:ButtonExportCSV, $Global:ButtonExportHTML, $Global:ButtonRefresh, $Global:ButtonCopy, $Global:MainTabControl) | Where-Object { $null -ne $_ }
     $script:FullReportCancel = $false
@@ -16707,7 +16825,7 @@ function Start-ADFullReport {
         New-Item -Path $target -ItemType Directory -ErrorAction Stop | Out-Null
         foreach ($control in $lockedControls) { $control.IsEnabled = $false }
 
-        $overview = @(Invoke-ADFullReport -Items $items -Folder $target -Formats $formats -BeforeReport {
+        $overview = @(Invoke-ADFullReport -Items $items -Folder $target -Formats $formats -Scope $scope -BeforeReport {
             param($Number, $Total, $Item)
             if (-not $script:FullReportCancel) {
                 $Global:ButtonFullReport.Content = "Abbrechen ($Number/$Total)"
@@ -16730,6 +16848,7 @@ function Start-ADFullReport {
         foreach ($group in ($overview | Group-Object Status)) { $counts[$group.Name] = $group.Count }
         $summary = "Gesamtbericht $(if ($script:FullReportCancel) { 'abgebrochen' } else { 'abgeschlossen' }): $([int]$counts['OK']) mit Daten, $([int]$counts['Keine Daten']) ohne Daten, $([int]$counts['Fehler']) mit Fehlern"
         if ($counts['Abgebrochen']) { $summary += ", $($counts['Abgebrochen']) nicht ausgeführt" }
+        $summary += " ($scope)"
         $Global:TextBlockStatus.Text = "$summary. Ordner: $target"
         [System.Windows.Forms.MessageBox]::Show("$summary.`n`nOrdner:`n$target", "Gesamtbericht", "OK", "Information") | Out-Null
     } catch {

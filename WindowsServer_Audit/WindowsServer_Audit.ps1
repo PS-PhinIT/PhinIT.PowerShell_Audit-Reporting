@@ -1,7 +1,7 @@
 ﻿<#
 ================================================================================
     WindowsServer_Audit - Windows Server Audit Tool
-    Version: 0.5.2
+    Version: 0.6.0
     
     Beschreibung:
     Umfassendes Server-Audit-Tool mit moderner WPF-GUI.
@@ -16,7 +16,7 @@
 
 # Name, Version und Stand zentral – werden in Fenstertitel, Kopf-/Fußzeile, Info-Dialog und HTML-Report verwendet
 $script:AppName    = 'WindowsServer_Audit'
-$script:AppVersion = '0.5.2'
+$script:AppVersion = '0.6.0'
 $script:AppDate    = '30.12.2026'
 
 [xml]$Global:XAML = @"
@@ -320,12 +320,13 @@ $script:AppDate    = '30.12.2026'
                             IsExpanded="True"
                             Style="{StaticResource ExpanderStyle}">
                             <StackPanel>
+                                <Button x:Name="ButtonDetectedRoles" Content="Detected Roles &amp; Applications" Style="{StaticResource SidebarButton}" ToolTip="Detect roles and server applications again and refresh the menu" />
                                 <Button x:Name="ButtonInstalledFeatures" Content="Installed Features" Style="{StaticResource SidebarButton}" ToolTip="Windows features in use" />
                                 <Button x:Name="ButtonInstalledPrograms" Content="Installed Programs" Style="{StaticResource SidebarButton}" ToolTip="Software inventory" />
                                 <Button x:Name="ButtonWindowsUpdates" Content="Recent Updates" Style="{StaticResource SidebarButton}" ToolTip="Latest Windows patches" />
                                 <Button x:Name="ButtonMissingUpdates" Content="Missing Updates" Style="{StaticResource SidebarButton}" ToolTip="Updates not yet installed (search can take several minutes)" />
                                 <Button x:Name="ButtonUpdateSettings" Content="Windows Update Settings" Style="{StaticResource SidebarButton}" ToolTip="Update source and automatic update policy" />
-                                <Button x:Name="ButtonServerBackup" Content="Windows Server Backup" Style="{StaticResource SidebarButton}" ToolTip="Windows Server Backup sets" />
+                                <Button x:Name="ButtonServerBackup" Tag="Backup" Content="Windows Server Backup" Style="{StaticResource SidebarButton}" ToolTip="Windows Server Backup sets" />
                             </StackPanel>
                         </Expander>
 
@@ -344,6 +345,7 @@ $script:AppDate    = '30.12.2026'
                         <!--  IIS  -->
                         <Expander
                             Header="🌐 IIS Web Server"
+                            Tag="IIS"
                             IsExpanded="False"
                             Style="{StaticResource ExpanderStyle}">
                             <StackPanel>
@@ -359,9 +361,9 @@ $script:AppDate    = '30.12.2026'
                             IsExpanded="False"
                             Style="{StaticResource ExpanderStyle}">
                             <StackPanel>
-                                <Button x:Name="ButtonRDSCollections" Content="Session Collections" Style="{StaticResource SidebarButton}" ToolTip="RDS session collections" />
-                                <Button x:Name="ButtonRDSSessionHosts" Content="Session Hosts" Style="{StaticResource SidebarButton}" ToolTip="RDS session hosts" />
-                                <Button x:Name="ButtonRDSLicensing" Content="RDS Licensing" Style="{StaticResource SidebarButton}" ToolTip="RDS licensing configuration" />
+                                <Button x:Name="ButtonRDSCollections" Tag="RDSBroker" Content="Session Collections" Style="{StaticResource SidebarButton}" ToolTip="RDS session collections" />
+                                <Button x:Name="ButtonRDSSessionHosts" Tag="RDSBroker" Content="Session Hosts" Style="{StaticResource SidebarButton}" ToolTip="RDS session hosts" />
+                                <Button x:Name="ButtonRDSLicensing" Tag="RDSBroker RDSLicensing" Content="RDS Licensing" Style="{StaticResource SidebarButton}" ToolTip="RDS licensing configuration" />
                             </StackPanel>
                         </Expander>
 
@@ -371,14 +373,15 @@ $script:AppDate    = '30.12.2026'
                             IsExpanded="False"
                             Style="{StaticResource ExpanderStyle}">
                             <StackPanel>
-                                <Button x:Name="ButtonDFSNamespaces" Content="DFS Namespaces" Style="{StaticResource SidebarButton}" ToolTip="DFS namespace configuration" />
-                                <Button x:Name="ButtonDFSReplication" Content="Replication Groups" Style="{StaticResource SidebarButton}" ToolTip="DFS replication groups" />
+                                <Button x:Name="ButtonDFSNamespaces" Tag="DFSN" Content="DFS Namespaces" Style="{StaticResource SidebarButton}" ToolTip="DFS namespace configuration" />
+                                <Button x:Name="ButtonDFSReplication" Tag="DFSR" Content="Replication Groups" Style="{StaticResource SidebarButton}" ToolTip="DFS replication groups" />
                             </StackPanel>
                         </Expander>
 
                         <!--  Print Server  -->
                         <Expander
                             Header="🖨️ Print Server"
+                            Tag="Print"
                             IsExpanded="False"
                             Style="{StaticResource ExpanderStyle}">
                             <StackPanel>
@@ -390,6 +393,7 @@ $script:AppDate    = '30.12.2026'
                         <!--  WSUS  -->
                         <Expander
                             Header="🔄 WSUS (Update Services)"
+                            Tag="WSUS"
                             IsExpanded="False"
                             Style="{StaticResource ExpanderStyle}">
                             <StackPanel>
@@ -402,6 +406,7 @@ $script:AppDate    = '30.12.2026'
                         <!--  Hyper-V  -->
                         <Expander
                             Header="🔧 Hyper-V Virtualization"
+                            Tag="HyperV"
                             IsExpanded="False"
                             Style="{StaticResource ExpanderStyle}">
                             <StackPanel>
@@ -414,6 +419,7 @@ $script:AppDate    = '30.12.2026'
                         <!--  NRAS / NPS  -->
                         <Expander
                             Header="🔒 Network Access Protection"
+                            Tag="NPS"
                             IsExpanded="False"
                             Style="{StaticResource ExpanderStyle}">
                             <StackPanel>
@@ -425,6 +431,7 @@ $script:AppDate    = '30.12.2026'
                         <!--  KMS (Volume Activation)  -->
                         <Expander
                             Header="🔑 KMS (Volume Activation)"
+                            Tag="KMS"
                             IsExpanded="False"
                             Style="{StaticResource ExpanderStyle}">
                             <StackPanel>
@@ -435,6 +442,7 @@ $script:AppDate    = '30.12.2026'
                         <!--  WDS (Windows Deployment)  -->
                         <Expander
                             Header="📦 WDS (Deployment Services)"
+                            Tag="WDS"
                             IsExpanded="False"
                             Style="{StaticResource ExpanderStyle}">
                             <StackPanel>
@@ -450,9 +458,12 @@ $script:AppDate    = '30.12.2026'
                             IsExpanded="False"
                             Style="{StaticResource ExpanderStyle}">
                             <StackPanel>
-                                <Button x:Name="ButtonSQLServer" Content="SQL Server" Style="{StaticResource SidebarButton}" ToolTip="SQL Server services (all instances)" />
-                                <Button x:Name="ButtonExchange" Content="Exchange Server" Style="{StaticResource SidebarButton}" ToolTip="Exchange services" />
-                                <Button x:Name="ButtonSharePoint" Content="SharePoint" Style="{StaticResource SidebarButton}" ToolTip="SharePoint services" />
+                                <Button x:Name="ButtonDetectedApplications" Content="Detected Applications" Style="{StaticResource SidebarButton}" ToolTip="Installed server applications with version, service, account, ports and configuration file" />
+                                <Button x:Name="ButtonThirdPartyServices" Content="Third-Party Services" Style="{StaticResource SidebarButton}" ToolTip="All services whose program is not from Microsoft" />
+                                <Button x:Name="ButtonSQLServer" Tag="SQLServer" Content="SQL Server" Style="{StaticResource SidebarButton}" ToolTip="SQL Server services (all instances)" />
+                                <Button x:Name="ButtonSQLConfig" Tag="SQLServer" Content="SQL Server Configuration" Style="{StaticResource SidebarButton}" ToolTip="Edition, version, port, authentication mode and encryption per instance" />
+                                <Button x:Name="ButtonExchange" Tag="Exchange" Content="Exchange Server" Style="{StaticResource SidebarButton}" ToolTip="Exchange services" />
+                                <Button x:Name="ButtonSharePoint" Tag="SharePoint" Content="SharePoint" Style="{StaticResource SidebarButton}" ToolTip="SharePoint services" />
                             </StackPanel>
                         </Expander>
 
@@ -464,19 +475,30 @@ $script:AppDate    = '30.12.2026'
                             <StackPanel>
                                 <Button x:Name="ButtonFileShares" Content="File Shares" Style="{StaticResource SidebarButton}" ToolTip="SMB file shares" />
                                 <Button x:Name="ButtonSharePermissions" Content="Share Permissions" Style="{StaticResource SidebarButton}" ToolTip="Share permissions, flags write access for everyone" />
-                                <Button x:Name="ButtonFileQuotas" Content="File Quotas (FSRM)" Style="{StaticResource SidebarButton}" ToolTip="File Server Resource Manager quotas" />
+                                <Button x:Name="ButtonFileQuotas" Tag="FSRM" Content="File Quotas (FSRM)" Style="{StaticResource SidebarButton}" ToolTip="File Server Resource Manager quotas" />
                                 <Button x:Name="ButtonShadowCopies" Content="Shadow Copies" Style="{StaticResource SidebarButton}" ToolTip="Volume shadow copies / snapshots" />
+                            </StackPanel>
+                        </Expander>
+
+                        <!--  Failover Cluster  -->
+                        <Expander
+                            Header="🧩 Failover Cluster"
+                            Tag="Cluster"
+                            IsExpanded="False"
+                            Style="{StaticResource ExpanderStyle}">
+                            <StackPanel>
+                                <Button x:Name="ButtonADClustering" Content="Failover Clustering" Style="{StaticResource SidebarButton}" ToolTip="Failover cluster configuration" />
                             </StackPanel>
                         </Expander>
 
                         <!--  Advanced Active Directory  -->
                         <Expander
                             Header="🌳 AD Advanced Info"
+                            Tag="ADDS"
                             IsExpanded="False"
                             Style="{StaticResource ExpanderStyle}">
                             <StackPanel>
                                 <Button x:Name="ButtonADGPO" Content="Group Policy Summary" Style="{StaticResource SidebarButton}" ToolTip="GPO overview and statistics" />
-                                <Button x:Name="ButtonADClustering" Content="Failover Clustering" Style="{StaticResource SidebarButton}" ToolTip="Failover cluster configuration" />
                                 <Button x:Name="ButtonADGroups" Content="Groups" Style="{StaticResource SidebarButton}" ToolTip="AD groups (scope, category)" />
                                 <Button x:Name="ButtonADServiceAccounts" Content="Service Accounts (MSA/gMSA)" Style="{StaticResource SidebarButton}" ToolTip="Managed service accounts" />
                                 <Button x:Name="ButtonADComputerSummary" Content="Computer Account Summary" Style="{StaticResource SidebarButton}" ToolTip="Computer accounts: enabled, disabled, stale, by OS" />
@@ -542,6 +564,7 @@ $script:AppDate    = '30.12.2026'
                         <!--  Active Directory  -->
                         <Expander
                             Header="🌳 Active Directory"
+                            Tag="ADDS"
                             IsExpanded="False"
                             Style="{StaticResource ExpanderStyle}">
                             <StackPanel>
@@ -561,6 +584,7 @@ $script:AppDate    = '30.12.2026'
                         <!--  DNS  -->
                         <Expander
                             Header="🔗 DNS Server"
+                            Tag="DNS"
                             IsExpanded="False"
                             Style="{StaticResource ExpanderStyle}">
                             <StackPanel>
@@ -578,6 +602,7 @@ $script:AppDate    = '30.12.2026'
                         <!--  DHCP  -->
                         <Expander
                             Header="📡 DHCP Server"
+                            Tag="DHCP"
                             IsExpanded="False"
                             Style="{StaticResource ExpanderStyle}">
                             <StackPanel>
@@ -639,7 +664,7 @@ $script:AppDate    = '30.12.2026'
                                 Padding="8,4"
                                 Content="Gesamtbericht"
                                 Style="{StaticResource ModernButton}"
-                                ToolTip="Alle Audits nacheinander ausführen und je Bereich eine Datei (CSV, HTML oder beides) in einem Ordner ablegen" />
+                                ToolTip="Alle Audits der vorhandenen Rollen nacheinander ausführen und je Bereich eine Datei (CSV, HTML oder beides) in einem Ordner ablegen" />
                             <Button
                                 x:Name="ButtonClearOutput"
                                 Padding="8,4"
@@ -757,6 +782,66 @@ Add-Type -AssemblyName PresentationFramework
 Add-Type -AssemblyName PresentationCore
 Add-Type -AssemblyName WindowsBase
 
+# ============================================================================
+# KATALOG DER SERVER-ANWENDUNGEN (Bereich "Server Applications")
+# ============================================================================
+
+# Exe/Service  Erkennung über Programmdatei bzw. Dienstname (Regex)
+# Home         Installations- oder Datenordner; HomeArg = Aufrufparameter, der ihn überschreibt
+# Config       Konfigurationsdateien, "a|b" = erste vorhandene; ConfigArg = Aufrufparameter mit der Datei
+# Format       Leseverfahren (siehe ConvertFrom-ServerConfig); ohne Format wird nur der Pfad genannt
+# Button       vorhandener Button mit eigenem Report; sonst wird der Button beim Start aus diesem Katalog erzeugt
+# Platzhalter: {dir} = Ordner der Programmdatei, {root} = dessen übergeordneter Ordner, {home}, {programdata}, {systemprofile}
+function Get-ServerApplicationCatalog {
+    @(
+        @{ Id = 'SQLServer'; Name = 'SQL Server'; Button = 'ButtonSQLServer'; Service = '^(MSSQLSERVER|MSSQL\$(?!MICROSOFT##).+|MSSQLServerOLAPService|MSOLAP\$.+|ReportServer.*|SQLServerReportingServices|MsDtsServer\d*)$' }
+        @{ Id = 'Exchange'; Name = 'Exchange Server'; Button = 'ButtonExchange'; Service = '^MSExchangeServiceHost$' }
+        @{ Id = 'SharePoint'; Name = 'SharePoint'; Button = 'ButtonSharePoint'; Service = '^SPAdminV4$' }
+
+        # Webserver
+        @{ Id = 'Apache'; Name = 'Apache HTTP Server'; Exe = '^(httpd|apache)\.exe$'; Home = '{root}'; HomeArg = '-d'; ConfigArg = '-f'; Config = '{home}\conf\httpd.conf'; Format = 'apache' }
+        @{ Id = 'Nginx'; Name = 'nginx'; Exe = '^nginx\.exe$'; Home = '{dir}'; HomeArg = '-p'; ConfigArg = '-c'; Config = '{home}\conf\nginx.conf'; Format = 'nginx' }
+        @{ Id = 'Tomcat'; Name = 'Apache Tomcat'; Exe = '^tomcat\d*\.exe$'; Home = '{root}'; Config = '{home}\conf\server.xml'; Format = 'xml' }
+        @{ Id = 'Caddy'; Name = 'Caddy'; Exe = '^caddy.*\.exe$'; Home = '{dir}'; ConfigArg = '--config'; Config = '{home}\Caddyfile' }
+
+        # Datenbanken und Suche
+        @{ Id = 'MySQL'; Name = 'MySQL / MariaDB'; Exe = '^(mysqld.*|mariadbd)\.exe$'; Home = '{root}'; HomeArg = '--basedir'; ConfigArg = '--defaults-file'; Config = '{home}\my.ini|{home}\data\my.ini|{home}\my.cnf|{dir}\my.ini'; Format = 'ini' }
+        @{ Id = 'PostgreSQL'; Name = 'PostgreSQL'; Exe = '^(pg_ctl|postgres)\.exe$'; Home = '{root}\data'; HomeArg = '-D'; Config = '{home}\postgresql.conf', '{home}\postgresql.auto.conf', '{home}\pg_hba.conf'; Format = 'conf' }
+        @{ Id = 'MongoDB'; Name = 'MongoDB'; Exe = '^mongod\.exe$'; Home = '{dir}'; ConfigArg = '--config', '-f'; Config = '{home}\mongod.cfg'; Format = 'yaml' }
+        @{ Id = 'Redis'; Name = 'Redis / Memurai'; Exe = '^(redis-server|memurai)\.exe$'; Home = '{dir}'; ConfigArg = '*.conf'; Config = '{home}\redis.windows-service.conf|{home}\redis.windows.conf|{home}\redis.conf|{home}\memurai.conf'; Format = 'conf' }
+        @{ Id = 'Oracle'; Name = 'Oracle Database'; Exe = '^oracle\.exe$' }
+        @{ Id = 'Firebird'; Name = 'Firebird'; Exe = '^(firebird|fbserver|fb_inet_server)\.exe$'; Home = '{dir}'; Config = '{home}\firebird.conf|{root}\firebird.conf'; Format = 'conf' }
+        @{ Id = 'Elasticsearch'; Name = 'Elasticsearch'; Exe = '^elasticsearch-service.*\.exe$'; Home = '{root}'; Config = '{home}\config\elasticsearch.yml'; Format = 'yaml' }
+
+        # Dateiübertragung, Fernzugriff und Mail
+        @{ Id = 'FileZilla'; Name = 'FileZilla Server'; Exe = '^filezilla[ -]server\.exe$'; Home = '{dir}'; HomeArg = '--config-dir'; Config = '{home}\settings.xml|{home}\FileZilla Server.xml|{programdata}\filezilla-server\settings.xml|{systemprofile}\AppData\Local\filezilla-server\settings.xml'; Format = 'xml' }
+        @{ Id = 'OpenSSH'; Name = 'OpenSSH Server'; Exe = '^sshd\.exe$'; Home = '{programdata}\ssh'; ConfigArg = '-f'; Config = '{home}\sshd_config'; Format = 'conf' }
+        @{ Id = 'hMailServer'; Name = 'hMailServer'; Exe = '^hMailServer\.exe$'; Home = '{dir}'; Config = '{home}\hMailServer.INI'; Format = 'ini' }
+
+        # Plattformen und Verwaltung
+        @{ Id = 'Docker'; Name = 'Docker Engine'; Exe = '^dockerd\.exe$'; Home = '{programdata}\docker\config'; ConfigArg = '--config-file'; Config = '{home}\daemon.json'; Format = 'json' }
+        @{ Id = 'RabbitMQ'; Name = 'RabbitMQ'; Service = '^RabbitMQ$' }
+        @{ Id = 'Jenkins'; Name = 'Jenkins'; Exe = '^jenkins\.exe$'; Home = '{dir}'; Config = '{home}\jenkins.xml'; Format = 'xml' }
+        @{ Id = 'Grafana'; Name = 'Grafana'; Exe = '^grafana(-server)?\.exe$'; Home = '{root}'; HomeArg = '--homepath'; ConfigArg = '--config'; Config = '{home}\conf\custom.ini|{home}\conf\defaults.ini'; Format = 'ini' }
+        @{ Id = 'Veeam'; Name = 'Veeam Backup & Replication'; Exe = '^Veeam\.Backup\.Service\.exe$' }
+        @{ Id = 'PRTG'; Name = 'PRTG Network Monitor'; Exe = '^PRTG Server\.exe$' }
+    ) | ForEach-Object { [PSCustomObject]$_ }
+}
+
+# Je Anwendung ohne eigenen Button einen Button im Bereich "Server Applications" ergänzen (sichtbar erst nach der Erkennung)
+$xamlNamespace = 'http://schemas.microsoft.com/winfx/2006/xaml'
+$templateButton = $Global:XAML.SelectNodes("//*[local-name()='Button']") | Where-Object { $_.GetAttribute('Name', $xamlNamespace) -eq 'ButtonSharePoint' }
+$script:ApplicationButtons = @{}
+foreach ($application in @(Get-ServerApplicationCatalog | Where-Object { -not $_.Button })) {
+    $node = $templateButton.CloneNode($true)
+    [void]$node.SetAttribute('Name', $xamlNamespace, "ButtonApp$($application.Id)")
+    $node.SetAttribute('Content', $application.Name)
+    $node.SetAttribute('Tag', $application.Id)
+    $node.SetAttribute('ToolTip', $(if ($application.Format) { 'Service, version, ports and configuration' } else { 'Service, version and ports' }))
+    [void]$templateButton.ParentNode.AppendChild($node)
+    $script:ApplicationButtons["ButtonApp$($application.Id)"] = $application
+}
+
 # Create WPF window
 $reader = New-Object System.Xml.XmlNodeReader $Global:XAML
 $window = [System.Windows.Markup.XamlReader]::Load($reader)
@@ -787,8 +872,38 @@ $script:AuditButtons = @(
         ForEach-Object { $window.FindName($_) } |
         Where-Object { $null -ne $_ }
 )
+# Buttons mit Rollenkennung (Tag am Button oder an der Kategorie): nur sichtbar, wenn die Rolle bzw. Anwendung vorhanden ist
+$script:RoleButtons = @(
+    foreach ($node in $Global:XAML.SelectNodes("//*[local-name()='Expander']//*[local-name()='Button']")) {
+        $tag = $node.SelectSingleNode("(ancestor-or-self::*[@Tag])[last()]/@Tag")
+        if ($null -eq $tag) { continue }
+        [PSCustomObject]@{
+            Button = $window.FindName($node.GetAttribute("Name", "http://schemas.microsoft.com/winfx/2006/xaml"))
+            Roles  = @($tag.Value -split '\s+')
+        }
+    }
+)
+
+# Blendet die Reports nicht vorhandener Rollen und danach leere Kategorien aus; -ShowAll zeigt alles (Erkennung fehlgeschlagen)
+function Update-RoleMenu {
+    param([string[]]$Installed = @(), [switch]$ShowAll)
+    $visible = [System.Windows.Visibility]::Visible
+    $collapsed = [System.Windows.Visibility]::Collapsed
+    foreach ($entry in $script:RoleButtons) {
+        $found = $ShowAll -or @($entry.Roles | Where-Object { $Installed -contains $_ }).Count -gt 0
+        $entry.Button.Visibility = if ($found) { $visible } else { $collapsed }
+    }
+    foreach ($entry in $script:RoleButtons) {
+        # Button -> StackPanel -> Expander
+        $panel = $entry.Button.Parent
+        $panel.Parent.Visibility = if (@($panel.Children | Where-Object { $_.Visibility -eq $visible }).Count -gt 0) { $visible } else { $collapsed }
+    }
+}
+Update-RoleMenu
+
 # Hilfsfunktionen, die von Audit-Funktionen aufgerufen werden und daher zusätzlich in den Runspace übernommen werden
-$script:AuditHelperFunctions = @("Get-WDSRootPath", "Get-AuditWinEvent", "Get-AuditEventData", "Get-AuditRegistryValue", "Get-AuditLocalGroupMember", "New-AuditCheck")
+$script:AuditHelperFunctions = @("Get-WDSRootPath", "Get-AuditWinEvent", "Get-AuditEventData", "Get-AuditRegistryValue", "Get-AuditLocalGroupMember", "New-AuditCheck",
+    "Get-ServerApplicationCatalog", "Get-ServerApplicationInstance", "Get-ServerApplicationConfigFile", "Get-CommandLineArgument", "ConvertFrom-ServerConfig", "Protect-ConfigValue", "Get-AuditFileVersion", "Get-ServerApplicationOverview")
 
 # ============================================================================
 # UTILITY FUNCTIONS
@@ -970,7 +1085,8 @@ function Remove-AuditJob {
 function Start-AuditJob {
     param(
         [Parameter(Mandatory = $true)][string]$FunctionName,
-        [Parameter(Mandatory = $true)][string]$Status
+        [Parameter(Mandatory = $true)][string]$Status,
+        [hashtable]$Parameters = @{}
     )
     if ($null -ne $script:AuditJob) {
         $StatusBarText.Text = "Bitte warten – es läuft bereits ein Audit ($($script:AuditJob.Status))"
@@ -992,6 +1108,7 @@ function Start-AuditJob {
         $ps = [System.Management.Automation.PowerShell]::Create()
         $ps.Runspace = $runspace
         [void]$ps.AddCommand($FunctionName)
+        foreach ($key in $Parameters.Keys) { [void]$ps.AddParameter($key, $Parameters[$key]) }
 
         $script:AuditJob = [PSCustomObject]@{
             PowerShell   = $ps
@@ -1010,6 +1127,7 @@ function Start-AuditJob {
         $script:AuditJob = $null
         Set-AuditUiBusy $false
         Update-Output @([PSCustomObject]@{"Fehler" = "Audit konnte nicht gestartet werden: $($_.Exception.Message)"})
+        if ($FunctionName -eq 'Get-InstalledServerRole') { Update-RoleMenu -ShowAll }
         $StatusBarText.Text = "Fehler beim Start von $FunctionName"
         Set-StatusIndicator -State Error
     }
@@ -1047,6 +1165,13 @@ function Complete-AuditJob {
         }
         Update-Output $data
 
+        if ($job.FunctionName -eq 'Get-InstalledServerRole') {
+            # Ohne verwertbares Ergebnis lieber alle Reports anbieten als vorhandene Rollen zu verstecken
+            $roles = @($data | Where-Object { $_.PSObject.Properties['Kennung'] })
+            if ($roles.Count -gt 0) { Update-RoleMenu -Installed @($roles | Where-Object { $_.Installiert -eq 'Ja' } | ForEach-Object { $_.Kennung }) }
+            else { Update-RoleMenu -ShowAll }
+        }
+
         $statusText = "Fertig – {0} Ergebnis(se) in {1:N1} s" -f $script:ResultsCount, $elapsed
         if ($errors.Count -gt 0) {
             $statusText += " ($($errors.Count) Fehlermeldung(en), siehe Konsole)"
@@ -1057,6 +1182,7 @@ function Complete-AuditJob {
         $hadError = $true
         Update-Output @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
         $StatusBarText.Text = "Fehler bei $($job.FunctionName): $($_.Exception.Message)"
+        if ($job.FunctionName -eq 'Get-InstalledServerRole') { Update-RoleMenu -ShowAll }
     } finally {
         Remove-AuditJob
         Set-AuditUiBusy $false
@@ -3054,7 +3180,7 @@ function Show-FullReportFormatDialog {
 '@
     $dialog = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $dialogXaml))
     $dialog.Owner = $window
-    $dialog.FindName('TextInfo').Text = "$ReportCount Bereiche werden nacheinander ausgewertet und einzeln gespeichert unter:`n$Folder`n`nIn großen Umgebungen kann das länger dauern. Der Lauf lässt sich zwischen zwei Bereichen abbrechen."
+    $dialog.FindName('TextInfo').Text = "$ReportCount Bereiche werden nacheinander ausgewertet und einzeln gespeichert unter:`n$Folder`n`nReports nicht installierter Rollen und Anwendungen werden ausgelassen. In großen Umgebungen kann das länger dauern. Der Lauf lässt sich zwischen zwei Bereichen abbrechen."
     $dialog.FindName('ButtonStart').Tag = $dialog
     $dialog.FindName('ButtonStart').Add_Click({ param($s, $e) $s.Tag.DialogResult = $true })
     if ($dialog.ShowDialog() -ne $true) { return @() }
@@ -3063,11 +3189,12 @@ function Show-FullReportFormatDialog {
     return @('CSV', 'HTML')
 }
 
-# Alle Audits der Seitenleiste in Anzeigereihenfolge. Neue Buttons sind dadurch automatisch Teil des Gesamtberichts.
+# Alle eingeblendeten Audits der Seitenleiste in Anzeigereihenfolge; Reports nicht installierter Rollen sind ausgeblendet und entfallen.
+# Neue Buttons sind dadurch automatisch Teil des Gesamtberichts.
 function Get-FullReportItem {
     foreach ($node in $Global:XAML.SelectNodes("//*[local-name()='Expander']//*[local-name()='Button']")) {
         $button = $window.FindName($node.GetAttribute("Name", "http://schemas.microsoft.com/winfx/2006/xaml"))
-        if ($script:AuditButtons -notcontains $button) { continue }
+        if ($script:AuditButtons -notcontains $button -or $button.Visibility -ne [System.Windows.Visibility]::Visible) { continue }
         [PSCustomObject]@{
             Category = ($node.SelectSingleNode("ancestor::*[local-name()='Expander'][1]").GetAttribute('Header') -replace '^[^\p{L}]+', '')
             Area     = [string]$button.Content
@@ -3542,8 +3669,9 @@ $window.FindName("ButtonHelp").Add_Click({
         "2. Gewünschte Prüfung anklicken – das Audit läuft im Hintergrund, die Fußzeile zeigt Status und Laufzeit.`n`n" +
         "3. Ergebnisse in der Tabelle sortieren/markieren.`n`n" +
         "4. 'Export CSV' bzw. 'Export HTML' speichert die aktuellen Ergebnisse.`n`n" +
-        "5. 'Gesamtbericht' führt alle Audits nacheinander aus und speichert je Bereich eine Datei im gewählten Ordner.`n`n" +
-        "Rollen-Audits (AD, DNS, DHCP, IIS, RDS, WSUS …) benötigen die jeweilige Rolle bzw. das PowerShell-Modul auf dem Server.",
+        "5. 'Gesamtbericht' führt alle angezeigten Audits nacheinander aus und speichert je Bereich eine Datei im gewählten Ordner.`n`n" +
+        "Beim Start werden die installierten Rollen und Server-Anwendungen erkannt; nur deren Audits erscheinen in der Seitenleiste. " +
+        "'Detected Roles & Applications' zeigt das Ergebnis und erkennt nach Änderungen neu.",
         "Help",
         [System.Windows.MessageBoxButton]::OK,
         [System.Windows.MessageBoxImage]::Information
@@ -3554,7 +3682,7 @@ $window.FindName("ButtonAbout").Add_Click({
     [System.Windows.MessageBox]::Show(
         "$($script:AppName) v$($script:AppVersion) ($($script:AppDate))`n`n" +
         "Windows Server Audit Tool`n`n" +
-        "• 115 Audits in strukturierten Kategorien`n" +
+        "• $($script:AuditButtons.Count) Audits, angezeigt je nach installierten Rollen und Anwendungen`n" +
         "• Ausführung im Hintergrund (GUI bleibt bedienbar)`n" +
         "• Export als CSV und HTML, einzeln oder als Gesamtbericht`n`n" +
         "© PhinIT - www.phinit.de",
@@ -3667,6 +3795,497 @@ function Get-ExpiringCertificates {
 # ============================================================================
 # MICROSOFT SERVER ROLES FUNCTIONS
 # ============================================================================
+
+# Erkennt Windows-Rollen und Server-Anwendungen. "Kennung" entspricht der Rollenkennung (Tag) der Buttons in der Seitenleiste.
+function Get-InstalledServerRole {
+    # Service dient als Ersatz, wenn Get-WindowsFeature nicht verfügbar ist (Client-Betriebssystem, fehlende Rechte)
+    $roles = @(
+        @{ Id = 'ADDS'; Name = 'Active Directory Domain Services'; Feature = 'AD-Domain-Services' }
+        @{ Id = 'DNS'; Name = 'DNS Server'; Feature = 'DNS'; Service = 'DNS' }
+        @{ Id = 'DHCP'; Name = 'DHCP Server'; Feature = 'DHCP'; Service = 'DHCPServer' }
+        @{ Id = 'IIS'; Name = 'IIS Web Server'; Feature = 'Web-WebServer'; Service = 'W3SVC' }
+        @{ Id = 'RDSBroker'; Name = 'Remote Desktop Connection Broker'; Feature = 'RDS-Connection-Broker'; Service = 'Tssdis' }
+        @{ Id = 'RDSLicensing'; Name = 'Remote Desktop Licensing'; Feature = 'RDS-Licensing'; Service = 'TermServLicensing' }
+        @{ Id = 'DFSN'; Name = 'DFS Namespaces'; Feature = 'FS-DFS-Namespace'; Service = 'Dfs' }
+        @{ Id = 'DFSR'; Name = 'DFS Replication'; Feature = 'FS-DFS-Replication'; Service = 'DFSR' }
+        @{ Id = 'FSRM'; Name = 'File Server Resource Manager'; Feature = 'FS-Resource-Manager'; Service = 'SrmSvc' }
+        @{ Id = 'Print'; Name = 'Print Server'; Feature = 'Print-Server' }
+        @{ Id = 'WSUS'; Name = 'Windows Server Update Services'; Feature = 'UpdateServices'; Service = 'WsusService' }
+        @{ Id = 'HyperV'; Name = 'Hyper-V'; Feature = 'Hyper-V'; Service = 'vmms' }
+        @{ Id = 'NPS'; Name = 'Network Policy Server'; Feature = 'NPAS'; Service = 'IAS' }
+        @{ Id = 'KMS'; Name = 'KMS / Volume Activation'; Feature = 'VolumeActivation' }
+        @{ Id = 'WDS'; Name = 'Windows Deployment Services'; Feature = 'WDS'; Service = 'WDSServer' }
+        @{ Id = 'Cluster'; Name = 'Failover Clustering'; Feature = 'Failover-Clustering'; Service = 'ClusSvc' }
+        @{ Id = 'Backup'; Name = 'Windows Server Backup'; Feature = 'Windows-Server-Backup' }
+    )
+    try {
+        $features = $null
+        try {
+            $features = @(Get-WindowsFeature -ErrorAction Stop | Where-Object { $_.Installed } | ForEach-Object { $_.Name })
+        } catch { Write-Verbose "Get-WindowsFeature nicht verfügbar: $($_.Exception.Message)" }
+        # Eine leere Liste ist auf einem Server nicht möglich und zählt deshalb als "nicht verfügbar"
+        $useFeatures = $null -ne $features -and $features.Count -gt 0
+        $services = @(Get-Service -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+
+        $rows = foreach ($role in $roles) {
+            $source = ''
+            if ($useFeatures) {
+                if ($features -contains $role.Feature) { $source = "Feature $($role.Feature)" }
+            } elseif ($role.Service -and $services -contains $role.Service) {
+                $source = "Dienst $($role.Service)"
+            }
+            if (-not $source) {
+                switch ($role.Id) {
+                    'ADDS' {
+                        if ((Get-AuditRegistryValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\ProductOptions' -Name 'ProductType') -eq 'LanmanNT') { $source = 'Domänencontroller' }
+                    }
+                    'KMS' {
+                        # Ein KMS-Host lässt sich auch ohne die Rolle "Volumenaktivierungsdienste" einrichten
+                        $licensing = Get-CimInstance -ClassName SoftwareLicensingService -Property IsKeyManagementServiceMachine -ErrorAction SilentlyContinue
+                        if ($licensing.IsKeyManagementServiceMachine -eq 1) { $source = 'KMS-Host aktiv' }
+                    }
+                    'Backup' {
+                        if (-not $useFeatures -and (Get-Command Get-WBBackupSet -ErrorAction SilentlyContinue)) { $source = 'PowerShell-Modul' }
+                    }
+                }
+            }
+            [PSCustomObject]@{
+                "Typ" = "Windows-Rolle"; "Name" = $role.Name; "Installiert" = if ($source) { "Ja" } else { "Nein" }
+                "Erkannt über" = $source; "Kennung" = $role.Id
+            }
+        }
+        $applications = foreach ($group in (Get-ServerApplicationInstance | Group-Object { $_.Application.Id })) {
+            [PSCustomObject]@{
+                "Typ" = "Server-Anwendung"; "Name" = $group.Group[0].Application.Name; "Installiert" = "Ja"
+                "Erkannt über" = (@($group.Group | ForEach-Object { if ($_.Service) { "Dienst $($_.Service)" } else { "Prozess $($_.Executable)" } } | Select-Object -Unique) -join ', ')
+                "Kennung" = $group.Name
+            }
+        }
+        return @(@($rows | Sort-Object { $_.Installiert -ne 'Ja' }, Name) + @($applications | Sort-Object Name) | Where-Object { $null -ne $_ })
+    } catch {
+        return @([PSCustomObject]@{"Fehler" = "Rollenerkennung: " + $_.Exception.Message})
+    }
+}
+
+# Wert eines Aufrufparameters: "-f Datei", "--config=Datei" oder ohne führendes "-" als Muster (z. B. "*.conf")
+function Get-CommandLineArgument {
+    param([string]$CommandLine, [string[]]$Names)
+    $tokens = @([regex]::Matches($CommandLine, '(?:[^\s"]|"[^"]*")+') | ForEach-Object { $_.Value -replace '"', '' })
+    foreach ($name in $Names) {
+        for ($i = 1; $i -lt $tokens.Count; $i++) {
+            if ($name -notlike '-*') {
+                if ($tokens[$i] -like $name -and $tokens[$i] -notlike '-*') { return $tokens[$i] }
+            } elseif ($tokens[$i] -ceq $name -and $i + 1 -lt $tokens.Count) {
+                return $tokens[$i + 1]
+            } elseif ($tokens[$i].StartsWith("$name=", [StringComparison]::Ordinal)) {
+                return $tokens[$i].Substring($name.Length + 1)
+            }
+        }
+    }
+}
+
+# Findet Server-Anwendungen des Katalogs über Dienste und – z. B. bei XAMPP – über laufende Prozesse ohne eigenen Dienst
+function Get-ServerApplicationInstance {
+    param([string]$Id)
+    $catalog = @(Get-ServerApplicationCatalog | Where-Object { -not $Id -or $_.Id -eq $Id })
+    $processes = @(Get-CimInstance -ClassName Win32_Process -Property ProcessId, ParentProcessId, Name, ExecutablePath, CommandLine -ErrorAction SilentlyContinue)
+    $processById = @{}
+    foreach ($process in $processes) { $processById[[int]$process.ProcessId] = $process }
+
+    $services = @(foreach ($service in @(Get-CimInstance -ClassName Win32_Service -ErrorAction Stop)) {
+        $commandLine = [Environment]::ExpandEnvironmentVariables([string]$service.PathName)
+        $executable = if ($commandLine -match '^\s*"([^"]+)"') { $Matches[1] } elseif ($commandLine -match '^\s*(.+?\.exe)(\s|$)') { $Matches[1] } else { $commandLine.Trim() }
+        $parameters = "HKLM:\SYSTEM\CurrentControlSet\Services\$($service.Name)\Parameters"
+        if ($executable -match '(^|[\\/])(nssm|srvany)[^\\/]*\.exe$') {
+            # Dienst-Wrapper: Das eigentliche Programm steht in der Registry
+            $application = [string](Get-AuditRegistryValue -Path $parameters -Name 'Application')
+            if ($application) {
+                $executable = [Environment]::ExpandEnvironmentVariables($application) -replace '"', ''
+                $commandLine = "`"$executable`" $(Get-AuditRegistryValue -Path $parameters -Name 'AppParameters')"
+            }
+        } elseif ($executable -match '(^|[\\/])(httpd|apache)\.exe$') {
+            # Apache legt die Aufrufparameter des Dienstes in der Registry ab
+            $configArgs = @(Get-AuditRegistryValue -Path $parameters -Name 'ConfigArgs' | Where-Object { $_ } | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } })
+            $commandLine = "$commandLine $($configArgs -join ' ')"
+        }
+        [PSCustomObject]@{ Cim = $service; Executable = $executable; CommandLine = $commandLine }
+    })
+    $serviceByProcess = @{}
+    foreach ($service in $services) {
+        if ($service.Cim.ProcessId -gt 0 -and $service.Executable -notmatch '(^|[\\/])(svchost|services|lsass)\.exe$') { $serviceByProcess[[int]$service.Cim.ProcessId] = $service }
+    }
+
+    foreach ($application in $catalog) {
+        $servicePaths = @()
+        foreach ($service in $services) {
+            $fileName = $service.Executable -replace '^.*[\\/]', ''
+            $isMatch = ($application.Exe -and $fileName -match $application.Exe) -or ($application.Service -and $service.Cim.Name -match $application.Service)
+            if (-not $isMatch) { continue }
+            $servicePaths += $service.Executable
+            [PSCustomObject]@{
+                Application = $application; Service = $service.Cim.Name; Status = [string]$service.Cim.State; StartMode = [string]$service.Cim.StartMode
+                Account = [string]$service.Cim.StartName; Executable = $service.Executable; CommandLine = $service.CommandLine
+                ProcessIds = @(if ($service.Cim.ProcessId -gt 0) { [int]$service.Cim.ProcessId })
+            }
+        }
+        if (-not $application.Exe) { continue }
+
+        $running = @($processes | Where-Object { $_.Name -match $application.Exe -and $_.ExecutablePath -and $servicePaths -notcontains $_.ExecutablePath })
+        foreach ($group in ($running | Group-Object ExecutablePath)) {
+            $first = $group.Group[0]
+            # Übergeordneten Dienst suchen (z. B. WinSW); ohne Treffer läuft die Anwendung ohne Dienst
+            $owner = $null
+            $parentId = [int]$first.ParentProcessId
+            for ($level = 0; $level -lt 5 -and $parentId -gt 0 -and $null -eq $owner; $level++) {
+                $owner = $serviceByProcess[$parentId]
+                $parentId = if ($processById.ContainsKey($parentId)) { [int]$processById[$parentId].ParentProcessId } else { 0 }
+            }
+            # PostgreSQL & Co.: Der Dienst derselben Anwendung ist bereits erfasst
+            if ($null -ne $owner -and $servicePaths -contains $owner.Executable) { continue }
+            [PSCustomObject]@{
+                Application = $application; Service = if ($owner) { $owner.Cim.Name } else { '' }; Status = 'Running'
+                StartMode = if ($owner) { [string]$owner.Cim.StartMode } else { 'Kein Dienst' }; Account = if ($owner) { [string]$owner.Cim.StartName } else { '' }
+                Executable = $first.ExecutablePath; CommandLine = [string]$first.CommandLine
+                ProcessIds = @($group.Group | ForEach-Object { [int]$_.ProcessId })
+            }
+        }
+    }
+}
+
+# Konfigurationsdateien einer Instanz: Pfad aus dem Aufruf, sonst die üblichen Speicherorte
+function Get-ServerApplicationConfigFile {
+    param([Parameter(Mandatory = $true)]$Instance)
+    $application = $Instance.Application
+    if (-not $application.Config) { return }
+    $directory = $Instance.Executable -replace '[\\/][^\\/]*$', ''
+    $tokens = @{
+        '{dir}' = $directory
+        '{root}' = $directory -replace '[\\/][^\\/]*$', ''
+        '{programdata}' = [string]$env:ProgramData
+        '{systemprofile}' = "$env:SystemRoot\System32\config\systemprofile"
+    }
+    $expand = {
+        param([string]$Template)
+        foreach ($token in $tokens.Keys) { $Template = $Template.Replace($token, $tokens[$token]) }
+        $Template
+    }
+    $homePath = if ($application.HomeArg) { Get-CommandLineArgument -CommandLine $Instance.CommandLine -Names $application.HomeArg }
+    if (-not $homePath) { $homePath = & $expand $application.Home }
+    $tokens['{home}'] = $homePath -replace '[\\/]+$', ''
+
+    $configured = if ($application.ConfigArg) { Get-CommandLineArgument -CommandLine $Instance.CommandLine -Names $application.ConfigArg }
+    if ($configured) {
+        if ($configured -notmatch '^([a-zA-Z]:)?[\\/]') { $configured = Join-Path $tokens['{home}'] $configured }
+        return [PSCustomObject]@{ Path = $configured; Home = $tokens['{home}']; Exists = Test-Path -LiteralPath $configured -PathType Leaf }
+    }
+    foreach ($entry in $application.Config) {
+        $path = $entry -split '\|' | ForEach-Object { & $expand $_ } | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+        if ($path) { [PSCustomObject]@{ Path = $path; Home = $tokens['{home}']; Exists = $true } }
+    }
+}
+
+# Kennwörter, Schlüssel und Tokens werden nie ausgegeben, nur ihr Vorhandensein
+function Protect-ConfigValue {
+    param([string]$Name, [AllowEmptyString()][string]$Value)
+    if ([string]::IsNullOrWhiteSpace($Value)) { return $Value }
+    $mask = '*** (gesetzt)'
+    $isSecret = $Name -match 'pass|pwd|secret|token$|credential|masterauth|api[-_]?key|access[-_]?key|private[-_]?key$|connection[-_]?string|(^|[/@_.\s-])(hash|salt)$'
+    # Einstellungen, die nur so ähnlich heißen (Weiterleitungen, Passivmodus, Kennwortrichtlinien)
+    $isHarmless = $Name -match '(proxy|fastcgi|uwsgi|scgi|grpc|memcached)_pass$|^ProxyPass|^PassEnv|passive|compass|validate_password|password_(encryption|lifetime|history|reuse|require)' -or
+        $Value -match '^"?(yes|no|on|off|true|false|none|prohibit-password|without-password)"?$'
+    if ($isSecret -and -not $isHarmless) { return $mask }
+    if ($Value -match '(passw(or)?[dt]|passphrase|pwd|secret|token|api[-_]?key)["'']?\s*[=:\s]\s*\S' -or $Value -match '\b(Basic|Bearer)\s+[\w+/=.~-]{8,}') { return $mask }
+    # Zugangsdaten in Adressen und Redis-ACLs (user name on >kennwort #hash)
+    $Value = $Value -replace '(://[^/\s:@]*):[^/\s@]+@', '$1:***@'
+    if ($Name -eq 'user') { $Value = $Value -replace '(^|\s)[><#!]\S+', '$1***' }
+    return $Value
+}
+
+# Liest eine Konfigurationsdatei als Zeilen (Abschnitt, Einstellung, Wert); Kommentare entfallen
+function ConvertFrom-ServerConfig {
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [Parameter(Mandatory = $true)][ValidateSet('apache', 'nginx', 'ini', 'conf', 'yaml', 'xml', 'json')][string]$Format,
+        # Apache-Variablen (Define), gelten über alle eingebundenen Dateien
+        [hashtable]$Variables = @{}
+    )
+    if ((Get-Item -LiteralPath $Path -Force -ErrorAction Stop).Length -gt 5MB) { throw "Datei ist größer als 5 MB und wird nicht ausgewertet" }
+    $result = [System.Collections.Generic.List[object]]::new()
+    $add = {
+        param([string]$Section, [string]$Name, [string]$Value)
+        # In Baumformaten kann auch der übergeordnete Knoten "password" heißen
+        $secretName = if ($Format -in 'xml', 'yaml', 'json') { "$Section/$Name" } else { $Name }
+        $result.Add([PSCustomObject]@{ Abschnitt = $Section; Einstellung = $Name; Wert = Protect-ConfigValue -Name $secretName -Value $Value })
+    }
+
+    if ($Format -eq 'xml') {
+        $xml = New-Object System.Xml.XmlDocument
+        $xml.XmlResolver = $null
+        $xml.Load((Resolve-Path -LiteralPath $Path).ProviderPath)
+        $walk = {
+            param($Node, [string]$Section)
+            $children = @($Node.ChildNodes | Where-Object { $_.NodeType -eq 'Element' })
+            $label = if ($Node.HasAttribute('name')) { $Node.GetAttribute('name') } else { $Node.GetAttribute('Name') }
+            $text = if ($children.Count -eq 0) { $Node.InnerText.Trim() } else { '' }
+            if ($children.Count -eq 0 -and ($text -or $Node.Attributes.Count -eq 0)) {
+                & $add $Section $(if ($label) { $label } else { $Node.LocalName }) $text
+                return
+            }
+            $own = "$Section/$($Node.LocalName)".TrimStart('/')
+            if ($label) { $own += "[$label]" }
+            elseif ($Node.ParentNode.NodeType -eq 'Element') {
+                # Gleichnamige Geschwister (z. B. mehrere Connector) durchnummerieren
+                $twins = @($Node.ParentNode.ChildNodes | Where-Object { $_.LocalName -eq $Node.LocalName })
+                if ($twins.Count -gt 1) { $own += "[$([array]::IndexOf($twins, $Node) + 1)]" }
+            }
+            foreach ($attribute in $Node.Attributes) { & $add $own $attribute.Name $attribute.Value }
+            foreach ($child in $children) { & $walk $child $own }
+        }
+        & $walk $xml.DocumentElement ''
+        return $result.ToArray()
+    }
+
+    $content = [string](Get-Content -LiteralPath $Path -Raw -Encoding UTF8 -ErrorAction Stop)
+    if ($Format -eq 'json') {
+        $walk = {
+            param($Node, [string]$Section, [string]$Name)
+            if ($Node -is [System.Management.Automation.PSCustomObject]) {
+                $own = if ($Name) { "$Section/$Name".TrimStart('/') } else { $Section }
+                foreach ($property in $Node.PSObject.Properties) { & $walk $property.Value $own $property.Name }
+            } elseif ($Node -is [array]) {
+                foreach ($item in $Node) { & $walk $item $Section $Name }
+            } else { & $add $Section $Name ([string]$Node) }
+        }
+        if ($content.Trim()) { & $walk ($content | ConvertFrom-Json -ErrorAction Stop) '' '' }
+        return $result.ToArray()
+    }
+
+    if ($Format -eq 'nginx') {
+        $sections = [System.Collections.Generic.List[string]]::new()
+        $words = [System.Collections.Generic.List[string]]::new()
+        foreach ($match in [regex]::Matches($content, '(?<!\S)#[^\n]*|"(?:\\.|[^"\\])*"|''(?:\\.|[^''\\])*''|[;{}]|(?:\$\{\w+\}|[^\s;{}"''])+')) {
+            $token = $match.Value
+            if ($token.StartsWith('#')) { continue }
+            if ($token -eq '{') {
+                $sections.Add($words -join ' ')
+                $words.Clear()
+            } elseif ($token -eq '}') {
+                if ($sections.Count -gt 0) { $sections.RemoveAt($sections.Count - 1) }
+                $words.Clear()
+            } elseif ($token -eq ';') {
+                if ($words.Count -gt 0) { & $add ($sections -join ' > ') $words[0] (@($words | Select-Object -Skip 1) -join ' ') }
+                $words.Clear()
+            } else { $words.Add($token) }
+        }
+        return $result.ToArray()
+    }
+
+    $lines = ($content -replace '\\\r?\n', ' ') -split '\r?\n'
+    if ($Format -ne 'apache') { $lines = $content -split '\r?\n' }
+    $sections = [System.Collections.Generic.List[string]]::new()
+    $section = ''
+    $yamlPath = [System.Collections.Generic.List[object]]::new()
+    foreach ($line in $lines) {
+        $text = $line.Trim()
+        if (-not $text -or $text -match '^(#|;|---)') { continue }
+        switch ($Format) {
+            'apache' {
+                $text = [regex]::Replace($text, '\$\{(\w+)\}', { param($m) if ($Variables.ContainsKey($m.Groups[1].Value)) { $Variables[$m.Groups[1].Value] } else { $m.Value } })
+                if ($text -match '^</') {
+                    if ($sections.Count -gt 0) { $sections.RemoveAt($sections.Count - 1) }
+                } elseif ($text -match '^<(.+?)>?$') {
+                    $sections.Add($Matches[1].Trim())
+                } elseif ($text -match '^(\S+)\s*(.*)$') {
+                    $name = $Matches[1]
+                    $value = $Matches[2]
+                    if ($name -eq 'Define' -and $value -match '^(\S+)\s+"?([^"]*)"?$') { $Variables[$Matches[1]] = $Matches[2] }
+                    & $add ($sections -join ' > ') $name $value
+                }
+            }
+            'ini' {
+                if ($text -match '^\[(.+)\]') { $section = $Matches[1] }
+                elseif ($text -match '^([^=]+?)\s*(?:=\s*(.*))?$') { & $add $section $Matches[1] ([string]$Matches[2] -replace '\s+[#;]\s.*$', '') }
+            }
+            'conf' {
+                if ($text -match '^([^\s=]+)\s*(?:=\s*)?(.*)$') {
+                    $name = $Matches[1]
+                    $value = $Matches[2] -replace '\s+#.*$', ''
+                    # sshd: Ein Match-Block gilt bis zum nächsten Match
+                    if ($name -eq 'Match') { $section = "Match $value" } else { & $add $section $name $value }
+                }
+            }
+            'yaml' {
+                $indent = $line.Length - $line.TrimStart().Length
+                while ($yamlPath.Count -gt 0 -and $yamlPath[$yamlPath.Count - 1].Indent -ge $indent -and -not ($text -match '^-(\s|$)' -and $yamlPath[$yamlPath.Count - 1].Indent -eq $indent)) { $yamlPath.RemoveAt($yamlPath.Count - 1) }
+                $isItem = $text -match '^-(\s|$)'
+                $text = $text -replace '^-\s*', ''
+                $parents = @($yamlPath | ForEach-Object { $_.Name })
+                if ($text -match '^([^\s:"''][^:]*?):(?:\s+(.*))?$') {
+                    $name = $Matches[1]
+                    $value = [string]$Matches[2] -replace '(^|\s+)#.*$', ''
+                    if ($value) { & $add ($parents -join '/') $name $value }
+                    else { $yamlPath.Add([PSCustomObject]@{ Indent = $indent; Name = $name }) }
+                } elseif ($isItem -and $parents.Count -gt 0) {
+                    & $add (@($parents | Select-Object -SkipLast 1) -join '/') $parents[-1] $text
+                }
+            }
+        }
+    }
+    return $result.ToArray()
+}
+
+function Get-AuditFileVersion {
+    param([string]$Path)
+    try {
+        $info = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($Path)
+        if ($info.ProductVersion) { return $info.ProductVersion.Trim() }
+        return $info.FileVersion
+    } catch { return $null }
+}
+
+# Report einer Server-Anwendung: Dienst, Version, Ports und hinterlegte Konfiguration je Instanz
+function Get-ServerApplicationReport {
+    param([Parameter(Mandatory = $true)][string]$Id)
+    try {
+        $instances = @(Get-ServerApplicationInstance -Id $Id)
+        if ($instances.Count -eq 0) { return @([PSCustomObject]@{"Information" = "Anwendung nicht gefunden"}) }
+        $overview = @(Get-ServerApplicationOverview -Instances $instances)
+        $data = [System.Collections.Generic.List[object]]::new()
+        for ($i = 0; $i -lt $instances.Count; $i++) {
+            $instance = $instances[$i]
+            $label = if ($instance.Service) { $instance.Service } else { $instance.Executable }
+            foreach ($property in $overview[$i].PSObject.Properties) {
+                $data.Add([PSCustomObject]@{ "Instanz" = $label; "Abschnitt" = "Allgemein"; "Einstellung" = $property.Name; "Wert" = [string]$property.Value; "Datei" = "" })
+            }
+            $format = $instance.Application.Format
+            if (-not $format) { continue }
+
+            # Eingebundene Dateien (Include) folgen nach ihrer Hauptdatei
+            $queue = [System.Collections.Generic.Queue[string]]::new()
+            $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+            $variables = @{}
+            $files = @(Get-ServerApplicationConfigFile -Instance $instance | Where-Object { $_.Exists })
+            foreach ($file in $files) { if ($seen.Add($file.Path)) { $queue.Enqueue($file.Path) } }
+            while ($queue.Count -gt 0) {
+                $path = $queue.Dequeue()
+                try {
+                    foreach ($row in @(ConvertFrom-ServerConfig -Path $path -Format $format -Variables $variables)) {
+                        $data.Add([PSCustomObject]@{ "Instanz" = $label; "Abschnitt" = $row.Abschnitt; "Einstellung" = $row.Einstellung; "Wert" = $row.Wert; "Datei" = $path })
+                        if ($format -notin 'apache', 'nginx' -or $row.Einstellung -notmatch '^Include(Optional)?$') { continue }
+                        # Apache: relativ zu ServerRoot, nginx: relativ zum Ordner der Hauptdatei
+                        $pattern = $row.Wert -replace '^["'']|["'']$', ''
+                        $base = if ($format -eq 'apache') { $files[0].Home } else { $files[0].Path -replace '[\\/][^\\/]*$', '' }
+                        if ($pattern -notmatch '^([a-zA-Z]:)?[\\/]') { $pattern = Join-Path $base $pattern }
+                        foreach ($include in @(Get-ChildItem -Path $pattern -File -ErrorAction SilentlyContinue | Sort-Object FullName)) {
+                            # Reine Zuordnungstabellen von nginx sind keine Einstellungen
+                            if ($include.Name -match '^mime\.types$|_params$|^(koi|win)-') { continue }
+                            if ($seen.Count -lt 200 -and $seen.Add($include.FullName)) { $queue.Enqueue($include.FullName) }
+                        }
+                    }
+                } catch {
+                    $data.Add([PSCustomObject]@{ "Instanz" = $label; "Abschnitt" = "Fehler"; "Einstellung" = "Konfiguration nicht lesbar"; "Wert" = $_.Exception.Message; "Datei" = $path })
+                }
+            }
+        }
+        return $data.ToArray()
+    } catch {
+        return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
+    }
+}
+
+# Übersicht der erkannten Server-Anwendungen, eine Zeile je Instanz
+function Get-ServerApplicationOverview {
+    param([object[]]$Instances)
+    try {
+        if (-not $Instances) { $Instances = @(Get-ServerApplicationInstance) }
+        if ($Instances.Count -eq 0) { return @([PSCustomObject]@{"Information" = "Keine bekannten Server-Anwendungen gefunden"}) }
+        $children = @{}
+        foreach ($process in @(Get-CimInstance -ClassName Win32_Process -Property ProcessId, ParentProcessId -ErrorAction SilentlyContinue)) { $children[[int]$process.ParentProcessId] += @([int]$process.ProcessId) }
+        $listeners = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue)
+        return $Instances | ForEach-Object {
+            $instance = $_
+            # Ports von Arbeits- und Kindprozessen gehören zur Instanz
+            $ids = [System.Collections.Generic.HashSet[int]]::new()
+            $queue = [System.Collections.Generic.Queue[int]]::new()
+            foreach ($processId in $instance.ProcessIds) { $queue.Enqueue($processId) }
+            while ($queue.Count -gt 0) {
+                $processId = $queue.Dequeue()
+                if ($ids.Add($processId)) { foreach ($child in $children[$processId]) { $queue.Enqueue($child) } }
+            }
+            $ports = @($listeners | Where-Object { $ids.Contains([int]$_.OwningProcess) } | Sort-Object LocalPort | ForEach-Object { "$($_.LocalAddress):$($_.LocalPort)" } | Select-Object -Unique)
+            $configs = @(Get-ServerApplicationConfigFile -Instance $instance | ForEach-Object { if ($_.Exists) { $_.Path } else { "$($_.Path) (nicht gefunden)" } })
+            [PSCustomObject]@{
+                "Anwendung" = $instance.Application.Name
+                "Version" = Get-AuditFileVersion -Path $instance.Executable
+                "Dienst" = $instance.Service
+                "Status" = $instance.Status
+                "Start" = $instance.StartMode
+                "Konto" = $instance.Account
+                "Lauschende Ports" = $ports -join ', '
+                "Programm" = $instance.Executable
+                "Konfigurationsdatei" = $configs -join '; '
+            }
+        }
+    } catch {
+        return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
+    }
+}
+
+# Alle Dienste, deren Programm nicht von Microsoft stammt – erfasst auch Anwendungen, die der Katalog nicht kennt
+function Get-ThirdPartyServices {
+    try {
+        $rows = foreach ($service in @(Get-CimInstance -ClassName Win32_Service -ErrorAction Stop)) {
+            $path = [Environment]::ExpandEnvironmentVariables([string]$service.PathName)
+            $executable = if ($path -match '^\s*"([^"]+)"') { $Matches[1] } elseif ($path -match '^\s*(.+?\.exe)(\s|$)') { $Matches[1] } else { $path.Trim() }
+            if (-not $executable) { continue }
+            $company = $null
+            $version = $null
+            try {
+                $info = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($executable)
+                $company = [string]$info.CompanyName
+                $version = $info.ProductVersion
+            } catch { Write-Verbose "$executable nicht lesbar: $($_.Exception.Message)" }
+            if ($company -match '^Microsoft') { continue }
+            [PSCustomObject]@{
+                "Dienst" = $service.Name; "Display" = $service.DisplayName; "Hersteller" = if ($company) { $company } else { "Unbekannt" }; "Version" = $version
+                "Status" = $service.State; "Start" = $service.StartMode; "Konto" = $service.StartName; "Programm" = $executable
+            }
+        }
+        if (@($rows).Count -eq 0) { return @([PSCustomObject]@{"Information" = "Keine Dienste anderer Hersteller gefunden"}) }
+        return @($rows | Sort-Object Hersteller, Dienst)
+    } catch {
+        return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
+    }
+}
+
+# Konfiguration der SQL-Server-Instanzen aus der Registry (ohne Anmeldung an der Datenbank)
+function Get-SQLServerConfiguration {
+    try {
+        $base = 'HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server'
+        $names = Get-Item -LiteralPath "$base\Instance Names\SQL" -ErrorAction SilentlyContinue
+        if ($null -eq $names) { return @([PSCustomObject]@{"Information" = "Keine Datenbankmodul-Instanz gefunden"}) }
+        return @($names.GetValueNames()) | ForEach-Object {
+            $key = "$base\$($names.GetValue($_))"
+            $network = "$key\MSSQLServer\SuperSocketNetLib"
+            $loginMode = Get-AuditRegistryValue -Path "$key\MSSQLServer" -Name 'LoginMode'
+            $forceEncryption = Get-AuditRegistryValue -Path $network -Name 'ForceEncryption'
+            $tcpEnabled = Get-AuditRegistryValue -Path "$network\Tcp" -Name 'Enabled'
+            [PSCustomObject]@{
+                "Instanz" = $_
+                "Edition" = Get-AuditRegistryValue -Path "$key\Setup" -Name 'Edition'
+                "Version" = Get-AuditRegistryValue -Path "$key\Setup" -Name 'PatchLevel'
+                "Authentifizierung" = switch ($loginMode) { 1 { "Windows" } 2 { "SQL Server und Windows" } default { "Unbekannt" } }
+                "TCP aktiv" = if ($tcpEnabled -eq 1) { "Ja" } else { "Nein" }
+                "TCP-Port" = Get-AuditRegistryValue -Path "$network\Tcp\IPAll" -Name 'TcpPort'
+                "Dynamischer Port" = Get-AuditRegistryValue -Path "$network\Tcp\IPAll" -Name 'TcpDynamicPorts'
+                "Verschlüsselung erzwungen" = if ($forceEncryption -eq 1) { "Ja" } else { "Nein" }
+                "Datenordner" = Get-AuditRegistryValue -Path "$key\Setup" -Name 'SQLDataRoot'
+            }
+        }
+    } catch {
+        return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
+    }
+}
 
 function Get-SQLServerInfo {
     try {
@@ -4661,6 +5280,36 @@ $window.FindName("ButtonMissingUpdates").Add_Click({
 
 $window.FindName("ButtonUpdateSettings").Add_Click({
     Start-AuditJob -FunctionName "Get-WindowsUpdateSettings" -Status "Windows-Update-Einstellungen werden geladen..."
+})
+
+# Rollen und Server-Anwendungen
+$window.FindName("ButtonDetectedRoles").Add_Click({
+    Start-AuditJob -FunctionName "Get-InstalledServerRole" -Status "Installierte Rollen und Anwendungen werden erkannt..."
+})
+
+$window.FindName("ButtonDetectedApplications").Add_Click({
+    Start-AuditJob -FunctionName "Get-ServerApplicationOverview" -Status "Server-Anwendungen werden geladen..."
+})
+
+$window.FindName("ButtonThirdPartyServices").Add_Click({
+    Start-AuditJob -FunctionName "Get-ThirdPartyServices" -Status "Dienste anderer Hersteller werden geladen..."
+})
+
+$window.FindName("ButtonSQLConfig").Add_Click({
+    Start-AuditJob -FunctionName "Get-SQLServerConfiguration" -Status "SQL Server Konfiguration wird geladen..."
+})
+
+foreach ($name in $script:ApplicationButtons.Keys) {
+    $window.FindName($name).Add_Click({
+        param($s, $e)
+        $application = $script:ApplicationButtons[$s.Name]
+        Start-AuditJob -FunctionName "Get-ServerApplicationReport" -Status "$($application.Name) wird geladen..." -Parameters @{ Id = $application.Id }
+    })
+}
+
+# Beim Start Rollen und Anwendungen erkennen; danach zeigt die Seitenleiste nur vorhandene
+$window.Add_ContentRendered({
+    $window.FindName("ButtonDetectedRoles").RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent))
 })
 
 # Beim Schließen laufenden Hintergrund-Audit abbrechen
