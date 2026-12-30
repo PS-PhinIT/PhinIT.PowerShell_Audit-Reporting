@@ -8,6 +8,13 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Ve
 > abgelegten Skriptständen und der README rekonstruiert. Diese Skriptstände enthielten keine Datumsangaben; angegeben ist daher das
 > Datum des Repository-Imports (19.01.2026), an dem alle Stände gemeinsam eingecheckt wurden.
 
+## [0.1.1] – 30.12.2026
+
+Pull Request: [#6](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/6) – vierte Audit-Runde.
+
+### Behoben
+- **Filter „Richtung“** wirkte nur zusammen mit einem bestimmten Service. Bei „Alle“ gelten jetzt Verbindungen auf lauschende lokale Ports sowie UDP-Endpunkte als eingehend, alle anderen TCP-Verbindungen als ausgehend.
+
 ## [0.1.0] – 30.12.2026
 
 Pull Request: [#5](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/5) – dritte Audit-Runde.

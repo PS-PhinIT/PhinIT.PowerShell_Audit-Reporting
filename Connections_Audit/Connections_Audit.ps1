@@ -1,4 +1,4 @@
-﻿# Connections_Audit.ps1 - Version 0.1.0 (Versionshistorie: siehe CHANGELOG.md)
+﻿# Connections_Audit.ps1 - Version 0.1.1 (Versionshistorie: siehe CHANGELOG.md)
 # Advanced Network Connections Monitor with WPF GUI - Admin Edition
 # Filter-Presets (presets.json) | Lazy Loading + Recording + Color-Coded Categories
 # Performance: 80-90% schneller beim Start durch Lazy Loading
@@ -6,7 +6,7 @@
 
 # Name, Version und Stand zentral – werden in Fenstertitel, Kopf-/Fußzeile, Info-Dialog, Log und HTML-Reports verwendet
 $script:AppName    = 'Connections_Audit'
-$script:AppVersion = '0.1.0'
+$script:AppVersion = '0.1.1'
 $script:AppDate    = '30.12.2026'
 
 # ===== Optional Logging System =====
@@ -927,6 +927,12 @@ function Get-NetworkConnections {
 
     $connections = @($tcpConnections) + @($udpConnections)
 
+    # Lokale Ports mit Listener: Verbindungen darauf wurden von außen aufgebaut (eingehend), alle anderen von diesem Computer
+    $listeningPorts = [System.Collections.Generic.HashSet[int]]::new()
+    foreach ($conn in $tcpConnections) {
+        if ([string]$conn.State -eq 'Listen') { [void]$listeningPorts.Add([int]$conn.LocalPort) }
+    }
+
     # Filter by network type (Private/Public/All)
     if ($networkType -ne "Alle Netzwerke") {
         $connections = $connections | Where-Object {
@@ -968,6 +974,13 @@ function Get-NetworkConnections {
         } else {
             $connections = $connections | Where-Object { ($_.LocalPort -in $ports -or ($_.RemotePort -in $ports -and $_.Type -eq "TCP")) }
         }
+    }
+
+    # Richtung ohne bestimmten Service: lauschende TCP-/UDP-Ports zählen als eingehend
+    elseif ($direction -eq "Eingehend") {
+        $connections = $connections | Where-Object { $_.Type -eq "UDP" -or $listeningPorts.Contains([int]$_.LocalPort) }
+    } elseif ($direction -eq "Ausgehend") {
+        $connections = $connections | Where-Object { $_.Type -eq "TCP" -and -not $listeningPorts.Contains([int]$_.LocalPort) }
     }
 
     # Hostnamen privater Gegenstellen gemeinsam auflösen (eine Wartezeit für alle Adressen)

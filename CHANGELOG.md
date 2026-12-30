@@ -4,14 +4,26 @@ Repository-weite Änderungen. Modulspezifische Änderungen stehen in der jeweili
 
 | Modul | Aktuelle Version | Changelog |
 |-------|------------------|-----------|
-| ActiveDirectory_Audit | 0.7.1 | [ActiveDirectory_Audit/CHANGELOG.md](ActiveDirectory_Audit/CHANGELOG.md) |
-| WindowsServer_Audit (WindowsServer_Audit) | 0.5.0 | [WindowsServer_Audit/CHANGELOG.md](WindowsServer_Audit/CHANGELOG.md) |
+| ActiveDirectory_Audit | 0.7.2 | [ActiveDirectory_Audit/CHANGELOG.md](ActiveDirectory_Audit/CHANGELOG.md) |
+| WindowsServer_Audit (WindowsServer_Audit) | 0.5.1 | [WindowsServer_Audit/CHANGELOG.md](WindowsServer_Audit/CHANGELOG.md) |
 | Application_Audit | 0.1.0 | [Application_Audit/CHANGELOG.md](Application_Audit/CHANGELOG.md) |
-| Connections_Audit | 0.1.0 | [Connections_Audit/CHANGELOG.md](Connections_Audit/CHANGELOG.md) |
+| Connections_Audit | 0.1.1 | [Connections_Audit/CHANGELOG.md](Connections_Audit/CHANGELOG.md) |
 | Service_Report | 0.0.3 | [Service_Report/CHANGELOG.md](Service_Report/CHANGELOG.md) |
 
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). Repository-Einträge sind nach Datum und Pull Request benannt.
 Grundlage sind die [Pull Requests](https://github.com/PS-PhinIT/PhinIT.PowerShell_Auditing-Reporting/pulls?q=is%3Apr) des Repositorys; der Stand vor dem ersten Pull Request (Erstimport) wurde aus der Git-Historie rekonstruiert.
+
+## 2026-12-30 – Pull Request [#6](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/6): Vierte Audit-Runde
+
+Ergebnisse in [AUDIT.md](AUDIT.md#vierte-audit-runde-30122026), Details in den Modul-Changelogs.
+
+### Behoben
+- **ActiveDirectory_Audit 0.7.2:** Gruppen in „Privilege Escalation Paths“ nicht erkannt, Admin-Konten in verschachtelten Gruppen übersehen oder doppelt gezählt, leere und fehlende Spalten, Namen mit Hochkomma.
+- **WindowsServer_Audit 0.5.1:** fehlgeschlagene `dcdiag`-Tests auf deutschen Servern als „Info“ angezeigt, fehlende Spalten.
+- **Connections_Audit 0.1.1:** Filter „Richtung“ ohne Wirkung, wenn kein Service gewählt war.
+
+### Performance
+- **ActiveDirectory_Audit 0.7.2:** „Admin Users“ und „Service Accounts Overview“ in großen Domänen schneller.
 
 ## 2026-12-30 – Pull Request [#5](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/5): Dritte Audit-Runde – übrige Module
 

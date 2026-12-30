@@ -1,7 +1,7 @@
 ﻿<#
 ================================================================================
     ActiveDirectory_Audit - Active Directory Reporting Tool
-    Version: 0.7.1
+    Version: 0.7.2
     
     Beschreibung:
     Umfassendes Reporting-Tool für Active Directory mit moderner WPF-GUI.
@@ -40,7 +40,7 @@ AUTOR:
 
 # Name, Version und Stand zentral – werden in Fenstertitel, Kopf-/Fußzeile und im Info-Dialog verwendet
 $script:AppName    = 'ActiveDirectory_Audit'
-$script:AppVersion = '0.7.1'
+$script:AppVersion = '0.7.2'
 $script:AppDate    = '30.12.2026'
 
 [xml]$Global:XAML = @"
@@ -2115,7 +2115,9 @@ Function Get-ADGroupMembershipsReportData {
     $ReportOutput = [System.Collections.Generic.List[object]]::new()
 
     try {
-        $TargetObjects = Get-ADObject -Filter "$FilterAttribute -like '*$FilterValue*'" -Properties DisplayName, SamAccountName, MemberOf, Member, ObjectClass -ErrorAction SilentlyContinue
+        # Hochkomma im Suchwert (z.B. O'Brien) würde den Filter ungültig machen
+        $EscapedValue = $FilterValue -replace "'", "''"
+        $TargetObjects = Get-ADObject -Filter "$FilterAttribute -like '*$EscapedValue*'" -Properties DisplayName, SamAccountName, MemberOf, Member, ObjectClass -ErrorAction SilentlyContinue
 
         if (-not $TargetObjects) {
             Write-ADReportLog -Message "No objects found for the specified filter '$FilterAttribute -like *$FilterValue*'." -Type Warning
@@ -3416,11 +3418,12 @@ Function Get-DCSyncRights {
                         # Resolve identity details
                         try {
                             $identityName = if ($identity.Contains('\')) { $identity.Split('\')[1] } else { $identity }
-                            $adObject = Get-ADObject -Filter "SamAccountName -eq '$identityName'" -Properties ObjectClass, AdminCount, whenChanged, Description -ErrorAction SilentlyContinue
+                            $escapedIdentity = $identityName -replace "'", "''"
+                            $adObject = Get-ADObject -Filter "SamAccountName -eq '$escapedIdentity'" -Properties ObjectClass, AdminCount, whenChanged, Description -ErrorAction SilentlyContinue
                             
                             if (-not $adObject) {
                                 # Try to find by name if SamAccountName failed
-                                $adObject = Get-ADObject -Filter "Name -eq '$identityName'" -Properties ObjectClass, AdminCount, whenChanged, Description -ErrorAction SilentlyContinue
+                                $adObject = Get-ADObject -Filter "Name -eq '$escapedIdentity'" -Properties ObjectClass, AdminCount, whenChanged, Description -ErrorAction SilentlyContinue
                             }
                             
                             $objectType = if ($adObject) { 
@@ -4125,7 +4128,7 @@ Function Get-SYSVOLHealthCheck {
                     NetlogonShare = Test-Path "\\$($DC.HostName)\NETLOGON" -ErrorAction SilentlyContinue
                     Status = if ($SYSVOLAccessible -and $ReplicationMethod -ne "Unknown") { "Healthy" } else { "Issues Detected" }
                     Remediation = if ($ReplicationMethod -eq "FRS (Legacy)") { "Migrate from FRS to DFSR" } 
-                                 elseif ($orphanedGPOs -gt 0) { "Clean up orphaned GPO folders" }
+                                 elseif ($orphanedGPOs -is [int] -and $orphanedGPOs -gt 0) { "Clean up orphaned GPO folders" }
                                  else { "None required" }
                 })
                 
@@ -6547,7 +6550,7 @@ Function Get-EmptyGroups {
     
     try {
         Write-ADReportLog -Message "Analyzing empty groups..." -Type Info -Terminal
-        $Groups = Get-ADGroup -Filter * -Properties Members, Name, GroupCategory, GroupScope, whenCreated, whenChanged -ErrorAction Stop
+        $Groups = Get-ADGroup -Filter * -Properties Members, Name, GroupCategory, GroupScope, Description, whenCreated, whenChanged -ErrorAction Stop
         
         $EmptyGroups = $Groups | Where-Object { 
             # Prüfe sowohl direkte Members als auch über Get-ADGroupMember
@@ -6587,8 +6590,8 @@ Function Get-DynamicDistributionGroups {
         Write-ADReportLog -Message "Analyzing dynamic distribution groups..." -Type Info -Terminal
 
         # Dynamische Verteilergruppen sind eigene Objekte (msExchDynamicDistributionList) und keine AD-Gruppen.
-        # Ohne Exchange-Schema liefert der LDAP-Filter einfach keine Treffer.
-        $DynamicGroups = @(Get-ADObject -LDAPFilter "(objectClass=msExchDynamicDistributionList)" -Properties displayName, description, whenCreated, whenChanged, mail, msExchQueryFilter -ErrorAction Stop)
+        # Ohne Exchange-Schema liefert der LDAP-Filter keine Treffer; "msExchQueryFilter" namentlich anzufordern würde dann einen Fehler auslösen.
+        $DynamicGroups = @(Get-ADObject -LDAPFilter "(objectClass=msExchDynamicDistributionList)" -Properties * -ErrorAction Stop)
 
         $Results = foreach ($group in $DynamicGroups) {
             [PSCustomObject]@{
@@ -6856,6 +6859,7 @@ Function Get-ServiceAccountsOverview {
         
         # Identify service accounts through various criteria
         $PotentialServiceAccounts = [System.Collections.Generic.List[object]]::new()
+        $knownDns = [System.Collections.Generic.HashSet[string]]::new()
         
         # 1. Name-based identification (common service account naming patterns)
         $NamePatterns = @(
@@ -6876,7 +6880,7 @@ Function Get-ServiceAccountsOverview {
             $_.SamAccountName -like "*admin*"
         }
         foreach($specialAccount in $SpecialAccounts) {
-            if($specialAccount -notin $PotentialServiceAccounts) {
+            if ($knownDns.Add([string]$specialAccount.DistinguishedName)) {
                 $PotentialServiceAccounts.AddRange(@($specialAccount))
                 Write-ADReportLog -Message "Found special account: $($specialAccount.Name)" -Type Info
             }
@@ -6886,7 +6890,7 @@ Function Get-ServiceAccountsOverview {
         foreach($pattern in $NamePatterns) {
             $matchedUsers = $AllUsers | Where-Object { $_.Name -like $pattern }
             foreach($user in $matchedUsers) {
-                if($user -notin $PotentialServiceAccounts) {
+                if ($knownDns.Add([string]$user.DistinguishedName)) {
                     $PotentialServiceAccounts.AddRange(@($user))
                     Write-ADReportLog -Message "Account '$($user.Name)' matched name pattern '$pattern'" -Type Info
                 }
@@ -6896,7 +6900,7 @@ Function Get-ServiceAccountsOverview {
         # SPN check
         $SPNAccounts = $AllUsers | Where-Object { $_.ServicePrincipalName.Count -gt 0 }
         foreach($user in $SPNAccounts) {
-            if($user -notin $PotentialServiceAccounts) {
+            if ($knownDns.Add([string]$user.DistinguishedName)) {
                 $PotentialServiceAccounts.AddRange(@($user))
                 Write-ADReportLog -Message "Account '$($user.Name)' has $($user.ServicePrincipalName.Count) SPNs" -Type Info
             }
@@ -6911,7 +6915,7 @@ Function Get-ServiceAccountsOverview {
         foreach($pattern in $DescriptionPatterns) {
             $matchedUsers = $AllUsers | Where-Object { $_.Description -like $pattern }
             foreach($user in $matchedUsers) {
-                if($user -notin $PotentialServiceAccounts) {
+                if ($knownDns.Add([string]$user.DistinguishedName)) {
                     $PotentialServiceAccounts.AddRange(@($user))
                     Write-ADReportLog -Message "Account '$($user.Name)' matched description pattern '$pattern'" -Type Info
                 }
@@ -7104,17 +7108,17 @@ Function Get-ManagedServiceAccounts {
     try {
         Write-ADReportLog -Message "Analyzing Managed Service Accounts..." -Type Info -Terminal
         
-        # gMSA und sMSA haben spezielle ObjectClasses
-        $MSAs = Get-ADObject -Filter "ObjectClass -eq 'msDS-ManagedServiceAccount' -or ObjectClass -eq 'msDS-GroupManagedServiceAccount'" -Properties Name, ObjectClass, Created, Modified, DistinguishedName -ErrorAction Stop
+        # sMSA, gMSA und dMSA (ab Windows Server 2025) haben spezielle ObjectClasses
+        $MSAs = Get-ADObject -LDAPFilter "(|(objectClass=msDS-ManagedServiceAccount)(objectClass=msDS-GroupManagedServiceAccount)(objectClass=msDS-DelegatedManagedServiceAccount))" -Properties Created, Modified, userAccountControl -ErrorAction Stop
         
         $Results = @(foreach ($msa in $MSAs) {
             [PSCustomObject]@{
                 Name = $msa.Name
-                AccountType = if($msa.ObjectClass -eq "msDS-GroupManagedServiceAccount") {"Group MSA"} else {"Standalone MSA"}
+                AccountType = switch ($msa.ObjectClass) { "msDS-GroupManagedServiceAccount" { "Group MSA" } "msDS-DelegatedManagedServiceAccount" { "Delegated MSA" } default { "Standalone MSA" } }
                 Created = $msa.Created
                 Modified = $msa.Modified
                 DistinguishedName = $msa.DistinguishedName
-                Status = "Active" # MSAs sind immer aktiv
+                Status = if ([int64]$msa.userAccountControl -band 2) { "Disabled" } else { "Active" }
             }
         })
         
@@ -7371,7 +7375,7 @@ Function Get-CompromiseIndicators {
                 try {
                     $group = Get-ADGroup -Filter "Name -eq '$groupName'" -ErrorAction SilentlyContinue
                     if ($group) {
-                        $members = Get-ADGroupMember -Identity $group -ErrorAction SilentlyContinue | 
+                        $members = Get-ADGroupMember -Identity $group -Recursive -ErrorAction SilentlyContinue | 
                             Where-Object { $_.objectClass -eq "user" }
                         
                         foreach ($member in $members) {
@@ -7443,7 +7447,7 @@ Function Get-CompromiseIndicators {
                 try {
                     $group = Get-ADGroup -Filter "Name -eq '$groupName'" -ErrorAction SilentlyContinue
                     if ($group) {
-                        $members = Get-ADGroupMember -Identity $group -ErrorAction SilentlyContinue | 
+                        $members = Get-ADGroupMember -Identity $group -Recursive -ErrorAction SilentlyContinue | 
                             Where-Object { $_.objectClass -eq "user" }
                         
                         foreach ($member in $members) {
@@ -7736,70 +7740,43 @@ Function Get-SecurityDashboard {
         })
         
         # 3. Privileged Accounts with MFA Check
-        $AdminGroups = @(
-            $Global:ADGroupNames.DomainAdmins,
-            $Global:ADGroupNames.EnterpriseAdmins,
-            $Global:ADGroupNames.SchemaAdmins,
-            $Global:ADGroupNames.Administrators
-        )
-        
+        # Mitglieder über SIDs und verschachtelte Gruppen ermitteln; jedes Konto zählt einmal, auch bei mehreren Gruppen
+        $adminAccounts = @((Get-EasyADPrivilegedMembers).Values | ForEach-Object { $_.Object } | Where-Object { $_.ObjectClass -eq 'user' })
         $PrivilegedUsers = 0
         $ProtectedAdmins = 0
         $AdminsWithoutMFA = 0
         $AdminsWithWeakAuth = 0
-        
-        foreach ($groupName in $AdminGroups) {
-            try {
-                $group = Get-ADGroup -Filter "Name -eq '$groupName'" -ErrorAction SilentlyContinue
-                if ($group) {
-                    $members = @(Get-ADGroupMember -Identity $group -ErrorAction SilentlyContinue)
-                    if ($members.Count -gt 0) {
-                        $PrivilegedUsers += $members.Count
-                        
-                        foreach ($member in $members) {
-                            $user = Get-ADUser $member.SamAccountName -Properties UserAccountControl, msDS-AuthNPolicySiloMembersBL -ErrorAction SilentlyContinue
-                            
-                            # Check for Protected Admin status
-                            if ($user.UserAccountControl -band 0x100000) { # NOT_DELEGATED
-                                $ProtectedAdmins++
-                            }
-                            
-                            # Check for MFA enforcement
-                            if (-not ($user.UserAccountControl -band 0x40000) -and -not $user.'msDS-AuthNPolicySiloMembersBL') {
-                                $AdminsWithoutMFA++
-                            }
-                            
-                            # Check for weak authentication methods
-                            if ($user.UserAccountControl -band 0x400000) { # DONT_REQ_PREAUTH
-                                $AdminsWithWeakAuth++
-                            }
-                        }
-                    }
-                }
-            } catch { 
-                Write-ADReportLog -Message "Error checking admin group $groupName : $($_.Exception.Message)" -Type Warning
-            }
+
+        foreach ($account in $adminAccounts) {
+            $uac = [int64]$account.userAccountControl
+            if ($uac -band 0x2) { continue }
+            $PrivilegedUsers++
+            if ($uac -band 0x100000) { $ProtectedAdmins++ }          # NOT_DELEGATED
+            if (-not ($uac -band 0x40000)) { $AdminsWithoutMFA++ }   # SMARTCARD_REQUIRED fehlt
+            if ($uac -band 0x400000) { $AdminsWithWeakAuth++ }       # DONT_REQ_PREAUTH
         }
-        
+
         $PrivilegeScore = 100
         if ($PrivilegedUsers -gt 10) { $PrivilegeScore -= 20 }
         if ($PrivilegedUsers -gt 20) { $PrivilegeScore -= 30 }
         if ($ProtectedAdmins -lt $PrivilegedUsers) { $PrivilegeScore -= 25 }
         if ($AdminsWithoutMFA -gt 0) { $PrivilegeScore -= 25 }
         if ($AdminsWithWeakAuth -gt 0) { $PrivilegeScore -= 20 }
+        # Jede Domäne hat mindestens ein aktives Administratorkonto: 0 Treffer bedeutet fehlende Leserechte, nicht "sicher"
+        if ($PrivilegedUsers -eq 0) { $PrivilegeScore = 0 }
         
         $null = $SecurityMetrics.Add([PSCustomObject]@{
             Category = "Privileged Accounts"
             Score = [math]::Max(0, $PrivilegeScore)
             Status = if ($PrivilegeScore -ge 80) { "Good" } elseif ($PrivilegeScore -ge 60) { "Fair" } else { "Critical" }
-            Details = "$PrivilegedUsers admins total, $ProtectedAdmins protected, $AdminsWithoutMFA without MFA, $AdminsWithWeakAuth with weak auth"
+            Details = "$PrivilegedUsers active admins, $ProtectedAdmins not delegable, $AdminsWithoutMFA without enforced smart card, $AdminsWithWeakAuth with weak auth"
             Recommendation = if ($PrivilegeScore -lt 80) { 
-                "Configure AD FS additional authentication methods for admin accounts, enforce MFA, and protect all privileged accounts from delegation" 
+                if ($PrivilegedUsers -eq 0) { "No privileged accounts could be read - check permissions and domain connection" } else { "Enforce smart card logon or MFA for admin accounts, reduce their number and protect them from delegation" } 
             } else { 
                 "Admin account security is well configured" 
             }
             ChartData = @{
-                Labels = @("Total Admins", "Protected", "Without MFA", "Weak Auth")
+                Labels = @("Total Admins", "Not delegable", "No smart card", "Weak Auth")
                 Values = @($PrivilegedUsers, $ProtectedAdmins, $AdminsWithoutMFA, $AdminsWithWeakAuth)
                 Colors = @("#36A2EB", "#4BC0C0", "#FF6384", "#FFCE56")
             }
@@ -8641,7 +8618,7 @@ Function Get-ProxyAddressChanges {
         
         # Auch Benutzer OHNE ProxyAddresses laden (für vollständige Analyse)
         # Filter muss mit Where-Object erfolgen, da komplexe Negation in -Filter nicht unterstützt wird
-        $UsersWithoutProxy = @(Get-ADUser -Filter {Enabled -eq $true} -Properties DisplayName, SamAccountName, mail, Department, Enabled, proxyAddresses -ErrorAction SilentlyContinue | Where-Object { -not $_.proxyAddresses })
+        $UsersWithoutProxy = @(Get-ADUser -Filter {Enabled -eq $true} -Properties DisplayName, SamAccountName, mail, Department, Enabled, proxyAddresses, whenChanged -ErrorAction SilentlyContinue | Where-Object { -not $_.proxyAddresses })
         
         Write-ADReportLog -Message "Analysiere ProxyAddresses für $($AllUsers.Count) Benutzer mit Proxy und $($UsersWithoutProxy.Count) ohne..." -Type Info
         
@@ -9439,7 +9416,7 @@ Function Get-GroupsWithoutOwners {
     try {
         Write-ADReportLog -Message "Analyzing groups without owners/managers..." -Type Info -Terminal
         
-        $Groups = Get-ADGroup -Filter * -Properties ManagedBy, GroupCategory, GroupScope, whenCreated, whenChanged, info, Members -ErrorAction Stop
+        $Groups = Get-ADGroup -Filter * -Properties ManagedBy, Description, GroupCategory, GroupScope, whenCreated, whenChanged, info, Members -ErrorAction Stop
         
         # Filtere Gruppen ohne ManagedBy
         $UnmanagedGroups = $Groups | Where-Object { [string]::IsNullOrWhiteSpace($_.ManagedBy) }
@@ -11207,19 +11184,19 @@ function Get-PrivilegeEscalationPaths {
                         
                         # Try to resolve the identity
                         $identityObject = $null
+                        $escapedIdentity = $identityName -replace "'", "''"
+                        $identityFilter = "SamAccountName -eq '$escapedIdentity' -or Name -eq '$escapedIdentity'"
                         try {
-                            $identityObject = Get-ADUser -Filter "SamAccountName -eq '$identityName' -or Name -eq '$identityName'" -Properties Department, Description, LastLogonDate, whenCreated, memberOf, AdminCount -ErrorAction SilentlyContinue
+                            $identityObject = Get-ADUser -Filter $identityFilter -Properties Description, LastLogonDate, whenCreated, AdminCount -ErrorAction Stop | Select-Object -First 1
+                            # Get-ADUser -Filter liefert bei Gruppen kein Ergebnis und keinen Fehler
+                            if (-not $identityObject) { $identityObject = Get-ADGroup -Filter $identityFilter -Properties Description, whenCreated, AdminCount -ErrorAction Stop | Select-Object -First 1 }
+                            if (-not $identityObject) { $identityObject = Get-ADComputer -Filter $identityFilter -Properties Description, LastLogonDate, whenCreated, AdminCount -ErrorAction Stop | Select-Object -First 1 }
                         } catch {
-                            # Might be a group
-                            try {
-                                $identityObject = Get-ADGroup -Filter "SamAccountName -eq '$identityName' -or Name -eq '$identityName'" -Properties Description, whenCreated, memberOf -ErrorAction SilentlyContinue
-                            } catch {
-                                # Continue with unknown object
-                            }
+                            Write-ADReportLog -Message "Identity '$identityName' could not be resolved: $($_.Exception.Message)" -Type Warning
                         }
                         
                         if ($identityObject) {
-                            $objectType = if ($identityObject.ObjectClass -eq "user") { "User Account" } else { "Security Group" }
+                            $objectType = switch ($identityObject.ObjectClass) { "group" { "Security Group" } "computer" { "Computer Account" } default { "User Account" } }
                             $isPrivileged = if ($identityObject.AdminCount -eq 1) { "Yes" } else { "No" }
                             
                             # Calculate risk level
@@ -11250,7 +11227,7 @@ function Get-PrivilegeEscalationPaths {
                                 Status = if ($identityObject.Enabled -eq $false) { [string]"Disabled" } else { [string]"Active" }
                                 RiskLevel = [string]$riskLevel
                                 SecurityImpact = [string]$securityImpact
-                                LastActivity = if ($identityObject.LastLogonDate) { [string]$identityObject.LastLogonDate.ToString("MM/dd/yyyy HH:mm") } else { [string]"Never" }
+                                LastActivity = if ($identityObject.LastLogonDate) { [string]$identityObject.LastLogonDate.ToString("MM/dd/yyyy HH:mm") } elseif ($identityObject.ObjectClass -eq "group") { [string]"N/A" } else { [string]"Never" }
                                 AccountAge = if ($identityObject.whenCreated) { [string]"$([math]::Round(((Get-Date) - $identityObject.whenCreated).TotalDays)) days" } else { [string]"Unknown" }
                                 PathDetails = [string]"Permission: $($permission.ActiveDirectoryRights) | Target: $($group.Name) | Privileged Account: $isPrivileged"
                                 Recommendation = [string]"Remove dangerous permissions or justify business need with documentation"
@@ -15612,7 +15589,7 @@ Function Get-ExchangeAttributeReport {
         }
         $range = [int]$schema.rangeUpper
         $version = if ($range -ge 17000) { 'Exchange 2019 / Subscription Edition' } elseif ($range -ge 15317) { 'Exchange 2016' } elseif ($range -ge 15137) { 'Exchange 2013' } elseif ($range -ge 14622) { 'Exchange 2010' } else { 'Exchange 2007 oder älter' }
-        $Results.Add((New-EasyADReportRow -Columns $Columns -Values @{ Category = 'Schema'; Name = 'rangeUpper'; Value = $range; Details = $version; Assessment = if ($range -lt 15317) { 'Veraltete Exchange-Version (End of Life)' } else { 'Info' } }))
+        $Results.Add((New-EasyADReportRow -Columns $Columns -Values @{ Category = 'Schema'; Name = 'rangeUpper'; Value = $range; Details = $version; Assessment = if ($range -lt 17000) { 'Veraltete Exchange-Version (End of Life)' } else { 'Exchange 2019 ist seit 14.10.2025 ohne Support – nur Subscription Edition wird unterstützt' } }))
         try {
             $exRoot = "CN=Microsoft Exchange,CN=Services,$($ctx.ConfigNC)"
             foreach ($org in @(Get-ADObject -SearchBase $exRoot -SearchScope OneLevel -LDAPFilter '(objectClass=msExchOrganizationContainer)' -Properties objectVersion -ErrorAction Stop)) {
@@ -16607,6 +16584,31 @@ Function Update-ResultCounters {
     if ($null -ne $Global:GroupCountText) { $Global:GroupCountText.Text = $groupCount.ToString() }
 }
 
+# Vereinheitlicht die Spalten: Die Tabelle übernimmt nur die Spalten der ersten Zeile, abweichende Felder späterer Zeilen gingen sonst in Anzeige und Export verloren
+function ConvertTo-UniformRow {
+    param([AllowNull()][AllowEmptyCollection()][object[]]$Rows)
+
+    $signatures = [System.Collections.Generic.HashSet[string]]::new()
+    $columns = [System.Collections.Generic.List[string]]::new()
+    foreach ($row in $Rows) {
+        if ($row -isnot [System.Management.Automation.PSCustomObject]) { return $Rows }
+        $names = @($row.PSObject.Properties.Name)
+        if ($signatures.Add($names -join '|')) {
+            foreach ($name in $names) { if (-not $columns.Contains($name)) { $columns.Add($name) } }
+        }
+    }
+    if ($signatures.Count -le 1) { return $Rows }
+
+    foreach ($row in $Rows) {
+        $values = [ordered]@{}
+        foreach ($column in $columns) {
+            $property = $row.PSObject.Properties[$column]
+            $values[$column] = if ($null -ne $property) { $property.Value } else { $null }
+        }
+        [PSCustomObject]$values
+    }
+}
+
 # Funktion zur universellen Aktualisierung der Ergebnisanzeige und DataGrid
 Function Update-ADReportResults {
     param (
@@ -16623,6 +16625,7 @@ Function Update-ADReportResults {
     } elseif ($Results -isnot [array]) {
         $Results = @($Results)
     }
+    $Results = @(ConvertTo-UniformRow -Rows $Results)
 
     if ($null -ne $Global:DataGridResults) {
         $Global:DataGridResults.ItemsSource = $Results
@@ -17567,52 +17570,17 @@ Function Initialize-ADReportForm {
                     $Global:TextBoxFilterValue1.Text = ""
                     $Global:TextBoxFilterValue2.Text = ""
 
-                    # Verbesserte Methode zum Finden von Admin-Benutzern
-                    # Zuerst alle Benutzer laden
-                    $AllUsers = Get-ADUser -Filter * -Properties DisplayName, SamAccountName, Enabled, LastLogonDate | Select-Object -ExcludeProperty 'PropertyNames','AddedProperties','RemovedProperties','ModifiedProperties','PropertiesCount'
-                    
-                    # Bekannte Admin-Gruppenbezeichnungen (deutsch und englisch)
-                    $AdminGroups = [System.Collections.Generic.List[object]]::new()
-                    $AdminGroups.AddRange(@($Global:ADGroupNames.DomainAdmins))
-                    $AdminGroups.AddRange(@($Global:ADGroupNames.EnterpriseAdmins))
-                    $AdminGroups.AddRange(@($Global:ADGroupNames.Administrators))
-                    $AdminGroups.AddRange(@($Global:ADGroupNames.SchemaAdmins))
-                    $AdminGroups.AddRange(@("AAD DC Administrators", "Azure AD-DC-Administratoren"))
-                    $AdminGroups.AddRange(@($Global:ADGroupNames.ServerOperators))
-                    $AdminGroups.AddRange(@($Global:ADGroupNames.AccountOperators))
-                    $AdminGroups.AddRange(@($Global:ADGroupNames.BackupOperators))
-                    
+                    # Mitglieder der privilegierten Gruppen über SIDs ermitteln, auch über verschachtelte Gruppen
                     $AdminUsers = [System.Collections.Generic.List[object]]::new()
-                    # Prüfe Benutzer auf Admin-Rechte - erst SIDs der Admin-Gruppen ermitteln
-                    $AdminGroupSIDs = [System.Collections.Generic.List[object]]::new()
-                    foreach ($groupName in $AdminGroups) {
-                        try {
-                            $group = Get-ADGroup -Filter "Name -eq '$groupName'" -ErrorAction SilentlyContinue
-                            if ($group) {
-                                $AdminGroupSIDs.AddRange(@($group.SID.Value))
-                            }
-                        } catch {
-                            # Ignoriere Fehler bei nicht existierenden Gruppen
-                        }
-                    }
-                    
-                    # Nur fortfahren, wenn wir Admin-Gruppen gefunden haben
-                    if ($AdminGroupSIDs.Count -gt 0) {
-                        # Für jeden Benutzer die Gruppenmitgliedschaften prüfen
-                        foreach ($user in $AllUsers) {
-                            $memberOf = Get-ADPrincipalGroupMembership -Identity $user.SamAccountName -ErrorAction SilentlyContinue
-                            foreach ($group in $memberOf) {
-                                if ($AdminGroupSIDs -contains $group.SID.Value) {
-                                    # Benutzer ist Mitglied einer Admin-Gruppe
-                                    $adminUser = $user | Select-Object DisplayName, SamAccountName, Enabled, LastLogonDate, 
-                                        @{Name='AdminGroups'; Expression={
-                                            ($memberOf | Where-Object { $AdminGroupSIDs -contains $_.SID.Value } | Select-Object -ExpandProperty Name) -join ", "
-                                        }}
-                                    $AdminUsers.AddRange(@($adminUser))
-                                    break # Genug, wenn wir eine Admin-Gruppe gefunden haben
-                                }
-                            }
-                        }
+                    foreach ($entry in @((Get-EasyADPrivilegedMembers).Values | Where-Object { $_.Object.ObjectClass -eq 'user' })) {
+                        $adminUser = Get-ADUser -Identity $entry.Object.objectSid.Value -Properties DisplayName, LastLogonDate -ErrorAction Stop
+                        $AdminUsers.Add([PSCustomObject]@{
+                            DisplayName = $adminUser.DisplayName
+                            SamAccountName = $adminUser.SamAccountName
+                            Enabled = $adminUser.Enabled
+                            LastLogonDate = $adminUser.LastLogonDate
+                            AdminGroups = (@($entry.Groups | Select-Object -Unique) -join ', ')
+                        })
                     }
                     
                     if ($AdminUsers.Count -gt 0) {

@@ -1,7 +1,7 @@
 ﻿<#
 ================================================================================
     WindowsServer_Audit - Windows Server Audit Tool
-    Version: 0.5.0
+    Version: 0.5.1
     
     Beschreibung:
     Umfassendes Server-Audit-Tool mit moderner WPF-GUI.
@@ -16,7 +16,7 @@
 
 # Name, Version und Stand zentral – werden in Fenstertitel, Kopf-/Fußzeile, Info-Dialog und HTML-Report verwendet
 $script:AppName    = 'WindowsServer_Audit'
-$script:AppVersion = '0.5.0'
+$script:AppVersion = '0.5.1'
 $script:AppDate    = '30.12.2026'
 
 [xml]$Global:XAML = @"
@@ -817,6 +817,31 @@ function Get-ExportFileName {
     return $name
 }
 
+# Vereinheitlicht die Spalten: Die Tabelle übernimmt nur die Spalten der ersten Zeile, abweichende Felder späterer Zeilen gingen sonst in Anzeige und Export verloren
+function ConvertTo-UniformRow {
+    param([AllowNull()][AllowEmptyCollection()][object[]]$Rows)
+
+    $signatures = [System.Collections.Generic.HashSet[string]]::new()
+    $columns = [System.Collections.Generic.List[string]]::new()
+    foreach ($row in $Rows) {
+        if ($row -isnot [System.Management.Automation.PSCustomObject]) { return $Rows }
+        $names = @($row.PSObject.Properties.Name)
+        if ($signatures.Add($names -join '|')) {
+            foreach ($name in $names) { if (-not $columns.Contains($name)) { $columns.Add($name) } }
+        }
+    }
+    if ($signatures.Count -le 1) { return $Rows }
+
+    foreach ($row in $Rows) {
+        $values = [ordered]@{}
+        foreach ($column in $columns) {
+            $property = $row.PSObject.Properties[$column]
+            $values[$column] = if ($null -ne $property) { $property.Value } else { $null }
+        }
+        [PSCustomObject]$values
+    }
+}
+
 function Update-Output {
     param([PSObject[]]$Data)
     try {
@@ -842,7 +867,7 @@ function Update-Output {
             
             # Erstelle ObservableCollection
             $collection = New-Object System.Collections.ObjectModel.ObservableCollection[Object]
-            foreach ($item in $processedData) {
+            foreach ($item in @(ConvertTo-UniformRow -Rows $processedData.ToArray())) {
                 $collection.Add($item)
             }
             $script:ResultsCount = $collection.Count
@@ -2194,12 +2219,17 @@ function Get-KMSConfiguration {
 
 function Get-WDSConfiguration {
     try {
-        $wdsReg = Get-ItemProperty -Path "HKLM:\System\CurrentControlSet\Services\WDSServer\Providers\WDSPXE" -ErrorAction SilentlyContinue
-        if ($wdsReg) {
-            return @([PSCustomObject]@{"Status" = "WDS Service existiert"; "Version" = $wdsReg.Version})
-        } else {
-            return @([PSCustomObject]@{"Status" = "WDS Service nicht gefunden"})
+        $service = Get-Service -Name WDSServer -ErrorAction SilentlyContinue
+        if ($null -eq $service) {
+            return @([PSCustomObject]@{"Information" = "Windows-Bereitstellungsdienste (WDS) nicht installiert"})
         }
+        $root = Get-WDSRootPath
+        return @(
+            [PSCustomObject]@{"Einstellung" = "Dienststatus"; "Wert" = [string]$service.Status},
+            [PSCustomObject]@{"Einstellung" = "Starttyp"; "Wert" = [string]$service.StartType},
+            [PSCustomObject]@{"Einstellung" = "Stammordner"; "Wert" = $root},
+            [PSCustomObject]@{"Einstellung" = "Stammordner vorhanden"; "Wert" = if (Test-Path -LiteralPath $root) {"Ja"} else {"Nein"}}
+        )
     } catch {
         return @([PSCustomObject]@{"Fehler" = $_.Exception.Message})
     }
@@ -3479,10 +3509,18 @@ function Get-DomainControllerHealth {
         }
         # Ergebniszeilen beginnen mit Punkten: "......... DC1 passed test Connectivity" bzw. "... hat den Test ... bestanden."
         $output = & dcdiag.exe 2>&1
+        # dcdiag bricht lange Zeilen um: Folgezeilen bis zum Ergebniswort anhängen, sonst fehlt "passed/failed" bzw. "(nicht) bestanden"
+        $verdict = '\b(passed|failed|bestanden)\b'
         $data = [System.Collections.Generic.List[object]]::new()
-        foreach ($line in $output) {
-            if ([string]$line -notmatch '^\s*\.{3,}\s*(.+?)\s*$') { continue }
+        $lines = @($output | ForEach-Object { [string]$_ })
+        for ($i = 0; $i -lt $lines.Count; $i++) {
+            if ($lines[$i] -notmatch '^\s*\.{3,}\s*(.+?)\s*$') { continue }
             $text = $Matches[1]
+            for ($next = 1; $next -le 2 -and $text -notmatch $verdict -and ($i + $next) -lt $lines.Count; $next++) {
+                $follow = $lines[$i + $next].Trim()
+                if (-not $follow -or $follow -match '^\.{3,}') { break }
+                $text = "$text $follow"
+            }
             $result = if ($text -match 'failed|nicht bestanden') { "Fehler" } elseif ($text -match 'passed|bestanden') { "OK" } else { "Info" }
             $data.Add([PSCustomObject]@{"Ergebnis" = $result; "Test" = $text})
         }

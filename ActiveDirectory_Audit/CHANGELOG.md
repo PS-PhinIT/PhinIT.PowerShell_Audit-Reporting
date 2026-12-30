@@ -3,6 +3,33 @@
 Alle nennenswerten Änderungen an `ActiveDirectory_Audit.ps1` werden in dieser Datei dokumentiert.
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [0.7.2] – 30.12.2026
+
+Pull Request: [#6](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/6) – vierte Audit-Runde.
+
+### Hinzugefügt
+- „Managed Service Accounts“ zeigt auch delegierte Konten (dMSA, Windows Server 2025) und erkennt deaktivierte Konten.
+
+### Geändert
+- Exchange-Report: Exchange 2016 gilt als „End of Life“; bei Exchange 2019 steht der Hinweis, dass der Support am 14.10.2025 endete.
+- Security Dashboard: Die Punktzahl für privilegierte Konten ist 0, wenn keine Konten gelesen werden konnten. Die Angabe „MFA“ heißt jetzt „erzwungene Smartcard“, weil nur diese im AD erkennbar ist.
+
+### Behoben
+- **Privilege Escalation Paths:** Gruppen und Computer wurden immer als „Unknown Identity“ gemeldet.
+- **Security Dashboard:** Eine verschachtelte Gruppe in einer Admin-Gruppe beendete die Zählung dieser Gruppe; Konten in mehreren Gruppen zählten mehrfach.
+- **Admin Users:** Mitglieder verschachtelter Gruppen fehlten.
+- **Compromise Indicators:** Mitglieder verschachtelter Admin-Gruppen wurden nicht geprüft.
+- **Alle Reports:** Spalten, die in der ersten Zeile fehlten, erschienen weder in der Tabelle noch im Export (u. a. DCSync Rights, Users by Manager, Fehlertexte).
+- **Empty Groups / Groups Without Owners:** Die Beschreibung war immer leer; Empty Groups empfahl dadurch zu oft das Löschen.
+- **SYSVOL Health:** empfahl das Aufräumen verwaister GPO-Ordner, obwohl die Prüfung nicht möglich war.
+- **Proxy Address Changes:** Änderungsdatum fehlte bei Benutzern ohne Proxy-Adresse.
+- **Dynamic Distribution Groups:** kann ohne Exchange-Schema nicht mehr an einem unbekannten Attribut scheitern.
+- Suche nach Gruppenmitgliedschaften, DCSync Rights und Privilege Escalation Paths funktionieren mit Namen, die ein Hochkomma enthalten (O'Brien).
+
+### Performance
+- „Admin Users“ fragt nicht mehr für jeden Benutzer der Domäne die Gruppen ab.
+- „Service Accounts Overview“ prüft Duplikate in großen Domänen schneller.
+
 ## [0.7.1] – 30.12.2026
 
 Pull Request: [#4](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/4) – Report Builder und Security-HeatMap.
