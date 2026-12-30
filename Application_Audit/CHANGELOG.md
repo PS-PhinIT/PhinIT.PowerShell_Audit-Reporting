@@ -8,7 +8,7 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Ve
 
 ## [0.0.5] – 30.12.2026
 
-Pull Request: siehe [Pull Requests zu Application_Audit](https://github.com/PS-PhinIT/PhinIT.PowerShell_Auditing-Reporting/pulls?q=is%3Apr+Application_Audit).
+Pull Request: [#1](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/1) – Export-Dateinamen einheitlich nach Bereich.
 
 ### Geändert
 - Export: HTML-Datei und CSV-Ordner heißen nach dem Bereich, z. B. `Installierte_Programme_20261230_101500.html`; bei mehreren Kategorien `Application_Audit_…` (bisher `ClientAudit_Report_…` bzw. `ClientAudit_CSV_…`). Die CSV-Dateien im Ordner heißen unverändert wie ihre Kategorie.

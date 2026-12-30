@@ -48,6 +48,16 @@ Das Repository ist in eigenständige Module unterteilt, die spezifische Audit-Au
 * **Verbindungs-Monitor:** Echtzeit-Überwachung von TCP/UDP-Verbindungen mit Prozesszuordnung.
 * **Aufzeichnung & Export:** Mitschnitt über einen Zeitraum, farbcodierte Kategorien, HTML-Reports, Filter-Presets (Beta).
 
+### 💾 Export-Dateinamen
+Exportdateien heißen wie der Bereich, aus dem sie stammen: `<Bereich>_<yyyyMMdd_HHmmss>`.
+
+| Modul | Bereich | Beispiel |
+|-------|---------|----------|
+| `ActiveDirectory_Audit` | Name des Reports; bei freien Abfragen der Objekttyp | `Locked_Users_20261230_101500.csv` |
+| `WindowsServer_Audit` | Name des Audits | `Firewall_Rules_20261230_101500.html` |
+| `Application_Audit` | Kategorie; bei mehreren Kategorien der Name des Tools | `Installierte_Programme_20261230_101500.html` |
+| `Connections_Audit` | gewählte Kategorie; ohne Kategoriefilter der Name des Tools, bei Aufzeichnungen `Aufzeichnung` | `Web_Services_20261230_101500.html` |
+
 ### 📁 Ordnerstruktur
 ```
 /
@@ -113,6 +123,16 @@ The repository is divided into standalone modules handling specific audit tasks:
 #### 4. `Connections_Audit` (Network)
 * **Connection Monitor:** Real-time monitoring of TCP/UDP connections with process mapping.
 * **Recording & Export:** Capture over time, color-coded categories, HTML reports, filter presets (beta).
+
+### 💾 Export file names
+Export files are named after the area they come from: `<Area>_<yyyyMMdd_HHmmss>`.
+
+| Module | Area | Example |
+|--------|------|---------|
+| `ActiveDirectory_Audit` | Report name; object type for custom queries | `Locked_Users_20261230_101500.csv` |
+| `WindowsServer_Audit` | Audit name | `Firewall_Rules_20261230_101500.html` |
+| `Application_Audit` | Category; tool name if several categories are exported | `Installierte_Programme_20261230_101500.html` |
+| `Connections_Audit` | Selected category; tool name without a category filter, `Aufzeichnung` for recordings | `Web_Services_20261230_101500.html` |
 
 ### 📁 Folder layout
 See the tree in the German section above. Previous versions are available via the Git history; compiled EXE files and screenshots are not stored in the repository.

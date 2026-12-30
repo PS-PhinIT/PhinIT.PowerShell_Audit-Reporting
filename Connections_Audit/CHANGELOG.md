@@ -10,7 +10,7 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Ve
 
 ## [0.0.9] – 30.12.2026
 
-Pull Request: siehe [Pull Requests zu Connections_Audit](https://github.com/PS-PhinIT/PhinIT.PowerShell_Auditing-Reporting/pulls?q=is%3Apr+Connections_Audit).
+Pull Request: [#1](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/1) – Export-Dateinamen einheitlich nach Bereich.
 
 ### Geändert
 - HTML-Export: Dateiname entspricht dem Bereich – gewählte Kategorie (z. B. `Web_Services_20261230_101500.html`), ohne Kategoriefilter `Connections_Audit_…`, Aufzeichnungen `Aufzeichnung_…` (bisher `NetworkConnectionsReport_…` bzw. `RecordingReport_…`).
