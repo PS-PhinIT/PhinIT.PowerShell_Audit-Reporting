@@ -1,7 +1,7 @@
 ﻿# Connections_Audit - Network Connections Monitor
 ## Admin Edition mit WPF GUI
 
-![Version](https://img.shields.io/badge/Version-0.0.8-blue)
+![Version](https://img.shields.io/badge/Version-0.0.9-blue)
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1%20%7C%207.x-green)
 ![OS](https://img.shields.io/badge/OS-Windows-blue)
 ![Status](https://img.shields.io/badge/Status-Active-brightgreen)
@@ -10,7 +10,7 @@
 >
 > Die Version steht nicht im Dateinamen, sondern im Skript-Header, im Fenstertitel, in der Fußzeile und in der [CHANGELOG.md](CHANGELOG.md).
 >
-> **Aktuelle Version:** 0.0.8 – 15.10.2026
+> **Aktuelle Version:** 0.0.9 – 30.12.2026
 
 ---
 
@@ -208,6 +208,7 @@ umfasst dagegen weitere Ports. Adressen hinter NAT erscheinen als gemeinsame IP.
   Ein neuer Aufzeichnungsstart leert auch diesen Cache.
 
 ### Export-Report enthält
+- Dateiname nach Bereich: gewählte Kategorie (z. B. `Web_Services_…html`), sonst `Connections_Audit_…html`; Aufzeichnungen `Aufzeichnung_…html`
 - Zeitstempel (Start/Ende)
 - Erfassungsdauer
 - TCP-Remote-IP-/UDP-Endpunktzahlen und Summe neu beobachteter TCP-Sockets

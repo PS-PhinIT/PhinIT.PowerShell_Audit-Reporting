@@ -9,6 +9,16 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Ve
 > README rekonstruiert. Das Datum stammt aus dem jeweiligen Skriptstand (Header bzw. Fußzeile); war dort keines hinterlegt, ist der
 > Zeitraum über die benachbarten datierten Stände eingegrenzt.
 
+## [0.4.6] – 30.12.2026
+
+Pull Request: siehe [Pull Requests zu WindowsServer_Audit](https://github.com/PS-PhinIT/PhinIT.PowerShell_Auditing-Reporting/pulls?q=is%3Apr+WindowsServer_Audit).
+
+### Geändert
+- CSV-/HTML-Export: Dateiname entspricht dem Bereich (Button-Beschriftung), z. B. `Firewall_Rules_20261230_101500.csv` (bisher `WindowsServer_Audit_Export_…` bzw. `AuditReport_…`). Der Titel im HTML-Report verwendet dieselbe Bezeichnung.
+
+### Behoben
+- Export während eines laufenden Audits: Titel und Dateiname gehören jetzt zu den noch angezeigten Ergebnissen, nicht zum gerade gestarteten Audit.
+
 ## [0.4.5] – 14.10.2026
 
 Pull Request: [#2](https://github.com/PS-PhinIT/PhinIT.PowerShell_Auditing-Reporting/pull/2) – zweite Audit-Runde, einheitliche Oberfläche nach Vorlage ActiveDirectory_Audit.

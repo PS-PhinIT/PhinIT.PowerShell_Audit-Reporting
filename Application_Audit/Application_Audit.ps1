@@ -8,16 +8,16 @@
     Audit-Optionen (links), Ergebnis-Karte (rechts).
     
 .NOTES
-    Version: 0.0.4
+    Version: 0.0.5
     Author: PhinIT (www.phinit.de)
-    Date: 14.10.2026
+    Date: 30.12.2026
     Versionshistorie: siehe CHANGELOG.md im Modulordner
 #>
 
 # Name, Version und Stand zentral – werden in Fenstertitel, Kopf-/Fußzeile, Info-Dialog und HTML-Report verwendet
 $script:AppName    = 'Application_Audit'
-$script:AppVersion = '0.0.4'
-$script:AppDate    = '14.10.2026'
+$script:AppVersion = '0.0.5'
+$script:AppDate    = '30.12.2026'
 
 Add-Type -AssemblyName PresentationFramework
 Add-Type -AssemblyName PresentationCore
@@ -721,6 +721,26 @@ function ConvertTo-CsvSafeObject {
     }
 }
 
+# Einheitlicher Export-Dateiname: <Bereich>_<Zeitstempel>[.<Endung>]; Leer- und Sonderzeichen werden zu "_"
+function Get-ExportFileName {
+    param(
+        [AllowNull()][AllowEmptyString()][string]$Area,
+        [string]$Extension
+    )
+    $safeArea = ($Area -replace '[^\p{L}\p{Nd}-]+', '_').Trim('_')
+    if (-not $safeArea) { $safeArea = $script:AppName }
+    $name = "${safeArea}_$(Get-Date -Format 'yyyyMMdd_HHmmss')"
+    if ($Extension) { $name += ".$Extension" }
+    return $name
+}
+
+# Bereich eines Exports: bei genau einer Kategorie deren Name, sonst der Name des Tools
+function Get-ExportArea {
+    param([System.Collections.IDictionary]$DataSets)
+    if ($DataSets.Count -eq 1) { return [string]@($DataSets.Keys)[0] }
+    return $script:AppName
+}
+
 function Export-ToCSV {
     param(
         [Parameter(Mandatory=$true)]
@@ -758,8 +778,7 @@ function Export-ToHTML {
     )
     
     try {
-        $timestamp = Get-Date -Format "yyyyMMdd_HHmmss"
-        $filePath = Join-Path $Path "ClientAudit_Report_$timestamp.html"
+        $filePath = Join-Path $Path (Get-ExportFileName -Area (Get-ExportArea -DataSets $DataSets) -Extension 'html')
         $encComputer = [System.Net.WebUtility]::HtmlEncode($env:COMPUTERNAME)
         $encUser = [System.Net.WebUtility]::HtmlEncode($env:USERNAME)
         
@@ -1068,8 +1087,6 @@ $btnExport.Add_Click({
     $result = $exportDialog.ShowDialog()
     
     if ($result -eq $true) {
-        $timestamp = Get-Date -Format 'yyyyMMdd_HHmmss'
-        
         # Daten filtern falls System-Programme ausgeschlossen werden sollen
         $filteredData = [ordered]@{}
         foreach ($key in $script:auditData.Keys) {
@@ -1086,7 +1103,7 @@ $btnExport.Add_Click({
         
         # Export basierend auf Format
         if ($rbCSV.IsChecked) {
-            $csvPath = Join-Path $script:exportPath "ClientAudit_CSV_$timestamp"
+            $csvPath = Join-Path $script:exportPath (Get-ExportFileName -Area (Get-ExportArea -DataSets $filteredData))
             $csvExported = Export-ToCSV -DataSets $filteredData -Path $csvPath
             if ($csvExported) {
                 Update-Status "CSV-Export erfolgreich erstellt: $csvPath"

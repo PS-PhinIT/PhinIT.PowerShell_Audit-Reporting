@@ -8,6 +8,13 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Ve
 > abgelegten Skriptständen und der README rekonstruiert. Diese Skriptstände enthielten keine Datumsangaben; angegeben ist daher das
 > Datum des Repository-Imports (19.01.2026), an dem alle Stände gemeinsam eingecheckt wurden.
 
+## [0.0.9] – 30.12.2026
+
+Pull Request: siehe [Pull Requests zu Connections_Audit](https://github.com/PS-PhinIT/PhinIT.PowerShell_Auditing-Reporting/pulls?q=is%3Apr+Connections_Audit).
+
+### Geändert
+- HTML-Export: Dateiname entspricht dem Bereich – gewählte Kategorie (z. B. `Web_Services_20261230_101500.html`), ohne Kategoriefilter `Connections_Audit_…`, Aufzeichnungen `Aufzeichnung_…` (bisher `NetworkConnectionsReport_…` bzw. `RecordingReport_…`).
+
 ## [0.0.8] – 15.10.2026
 
 Pull Request: siehe [Pull Requests zu Connections_Audit](https://github.com/PS-PhinIT/PhinIT.PowerShell_Auditing-Reporting/pulls?q=is%3Apr+Connections_Audit).

@@ -1,6 +1,6 @@
 # ActiveDirectory_Audit
 
-![Version](https://img.shields.io/badge/Version-0.6.9-blue?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-0.6.10-blue?style=for-the-badge)
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1-blue?style=for-the-badge&logo=powershell)
 
 > Skript / Script: [`ActiveDirectory_Audit.ps1`](ActiveDirectory_Audit.ps1) · Änderungen / Changes: [CHANGELOG.md](CHANGELOG.md) · Security-Wiki: [WIKISITE.md](WIKISITE.md) · Lizenz / License: [LICENSE](../LICENSE)
@@ -43,7 +43,7 @@
 
 ## 🆕 Latest Version
 
-**Current Version**: v0.6.9 (`ActiveDirectory_Audit.ps1`) – 15.10.2026
+**Current Version**: v0.6.10 (`ActiveDirectory_Audit.ps1`) – 30.12.2026
 
 > ActiveDirectory_Audit is the **design template** for all PhinIT tools: dark header with counters and Help/About, sidebar with expandable sections, white result card, dark footer with version, status indicator and © PhinIT link.
 
@@ -133,6 +133,9 @@ All former placeholder buttons now run real reports (event log queries are limit
 ## 📈 Version History
 
 > Detailed changes: [CHANGELOG.md](CHANGELOG.md)
+
+### v0.6.10
+- Exports are named after the report, e.g. `Locked_Users_20261230_101500.csv`
 
 ### v0.6.9
 - Security HeatMap counts filtered AD users reliably, including single matches; fixes the `ADPropertyValueCollection` / `op_Division` error in password security and account activity.
@@ -226,6 +229,7 @@ The tool supports multi-select for:
 
 - **CSV**: For Excel analysis
 - **HTML**: For web viewing and sharing
+- **File name**: `<Report>_<yyyyMMdd_HHmmss>`, e.g. `Locked_Users_20261230_101500.csv`
 
 ## 🐛 Troubleshooting
 
@@ -270,7 +274,7 @@ Contributions are welcome! Please feel free to submit a Pull Request.
 
 ## 🆕 Neueste Version
 
-**Aktuelle Version**: v0.6.9 (`ActiveDirectory_Audit.ps1`) – 15.10.2026
+**Aktuelle Version**: v0.6.10 (`ActiveDirectory_Audit.ps1`) – 30.12.2026
 
 > ActiveDirectory_Audit ist die **Design-Vorlage** für alle PhinIT-Tools: dunkle Kopfzeile mit Zählern und Help/About, Sidebar mit aufklappbaren Bereichen, weiße Ergebnis-Karte, dunkle Fußzeile mit Version, Statusanzeige und © PhinIT-Link.
 
@@ -361,6 +365,9 @@ Alle bisherigen Platzhalter-Buttons liefern jetzt echte Reports (Eventlog-Abfrag
 ## 📈 Versionshistorie
 
 > Detaillierte Änderungen: [CHANGELOG.md](CHANGELOG.md)
+
+### v0.6.10
+- Exporte heißen wie der Bereich, z. B. `Locked_Users_20261230_101500.csv`
 
 ### v0.6.9
 - Security-HeatMap zählt gefilterte AD-Benutzer auch bei einzelnen Treffern zuverlässig; behebt den Fehler `ADPropertyValueCollection` / `op_Division` bei Passwortsicherheit und Kontoaktivität.
@@ -454,6 +461,7 @@ Das Tool unterstützt Mehrfachauswahl für:
 
 - **CSV**: Für Excel-Analyse
 - **HTML**: Für Webanzeige und Freigabe
+- **Dateiname**: `<Bereich>_<yyyyMMdd_HHmmss>`, z. B. `Locked_Users_20261230_101500.csv`
 
 ## 🐛 Fehlerbehebung
 

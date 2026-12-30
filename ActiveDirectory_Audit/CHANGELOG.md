@@ -3,6 +3,13 @@
 Alle nennenswerten Änderungen an `ActiveDirectory_Audit.ps1` werden in dieser Datei dokumentiert.
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [0.6.10] – 30.12.2026
+
+Pull Request: siehe [Pull Requests zu ActiveDirectory_Audit](https://github.com/PS-PhinIT/PhinIT.PowerShell_Auditing-Reporting/pulls?q=is%3Apr+ActiveDirectory_Audit).
+
+### Geändert
+- CSV-/HTML-Export: Der Speichern-Dialog schlägt den Bereich als Dateinamen vor, z. B. `Locked_Users_20261230_101500.csv` (bisher leer). Bei freien Abfragen ist es der Objekttyp (`User`, `Group`, `Computer`, `Memberships`).
+
 ## [0.6.9] – 15.10.2026
 
 ### Behoben

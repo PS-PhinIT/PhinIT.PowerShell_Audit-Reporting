@@ -1,6 +1,6 @@
 # 🔍 Client Audit Tool
 
-[![Version](https://img.shields.io/badge/version-0.0.4-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.0.5-blue.svg)](CHANGELOG.md)
 [![PowerShell](https://img.shields.io/badge/PowerShell-5.1+-blue.svg)](https://github.com/PowerShell/PowerShell)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](../LICENSE)
 
@@ -10,7 +10,7 @@
 >
 > Die Version steht nicht im Dateinamen, sondern im Skript-Header, im Fenstertitel und in der [CHANGELOG.md](CHANGELOG.md).
 >
-> **Aktuelle Version:** 0.0.4 – 14.10.2026
+> **Aktuelle Version:** 0.0.5 – 30.12.2026
 
 ---
 
@@ -125,7 +125,7 @@ Einheitliches PhinIT-Design (Vorlage: ActiveDirectory_Audit):
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
-│ Application_Audit v0.0.4                [Categories][Total Results] [Help][About]│
+│ Application_Audit v0.0.5                [Categories][Total Results] [Help][About]│
 ├───────────────────────┬──────────────────────────────────────────────────┤
 │ 📊 Client Audit       │ Audit Results   Ansicht: [Kategorie ▼]           │
 │ ▼ 🖥️ System           │                          [Export] [Clear Results]│
@@ -248,7 +248,7 @@ Erfasst alle Desktop-Shortcuts (Public + User Desktop, inkl. umgeleiteter/OneDri
 Als Ziel wird der tatsächliche Desktop-Ordner des Benutzers verwendet (inkl. Ordnerumleitung/OneDrive).
 
 ```
-Desktop\ClientAudit_CSV_20260119_143052\
+Desktop\Application_Audit_20260119_143052\
 ├── Installierte_Programme.csv
 ├── Windows_Store_Apps.csv
 ├── Laufende_Prozesse.csv
@@ -268,8 +268,10 @@ Desktop\ClientAudit_CSV_20260119_143052\
 ### HTML Report
 
 ```
-Desktop\ClientAudit_Report_20260119_143052.html
+Desktop\Application_Audit_20260119_143052.html
 ```
+
+Wird nur eine Kategorie ausgewertet, heißen Datei bzw. CSV-Ordner wie diese, z. B. `Installierte_Programme_20260119_143052.html`.
 
 **Vorteile:**
 - Professionelles Layout
