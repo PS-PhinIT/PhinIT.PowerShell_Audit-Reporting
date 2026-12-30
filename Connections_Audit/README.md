@@ -1,7 +1,7 @@
 ﻿# Connections_Audit - Network Connections Monitor
 ## Admin Edition mit WPF GUI
 
-![Version](https://img.shields.io/badge/Version-0.0.9-blue)
+![Version](https://img.shields.io/badge/Version-0.1.0-blue)
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1%20%7C%207.x-green)
 ![OS](https://img.shields.io/badge/OS-Windows-blue)
 ![Status](https://img.shields.io/badge/Status-Active-brightgreen)
@@ -10,7 +10,7 @@
 >
 > Die Version steht nicht im Dateinamen, sondern im Skript-Header, im Fenstertitel, in der Fußzeile und in der [CHANGELOG.md](CHANGELOG.md).
 >
-> **Aktuelle Version:** 0.0.9 – 30.12.2026
+> **Aktuelle Version:** 0.1.0 – 30.12.2026
 
 ---
 
@@ -23,7 +23,7 @@
 - ✅ **Farbcodierte Kategorisierung** nach Dienstart (Web, Email, Datenbank, etc.)
 - ✅ **Lazy Loading** für schnelle Startzeiten
 - ✅ **Aufzeichnung pro Remote-IP** mit Anzahl neu beobachteter TCP-Sockets, Ports und erster/letzter Sichtung
-- ✅ **HTML-Export** für Reports und Dokumentation
+- ✅ **HTML- und CSV-Export** für Reports und Auswertung
 - ✅ **Optionale Prozessinformationen** für detaillierte Analyse
 - ✅ **Erweiterte Filterung** nach Protokoll, Richtung und Kategorie
 - ✅ **Performance-optimiert** - nur ~2-3 Sekunden Startzeit
@@ -32,7 +32,7 @@
 Einheitliches PhinIT-Design (Vorlage: ActiveDirectory_Audit):
 - **Kopfzeile:** Titel mit Version, Zähler „Connections“ (angezeigt) und „Recorded“ (aufgezeichnet), „Help“ (Kurzanleitung) und „About“ (Version/Stand).
 - **Sidebar (links)**, aufklappbar:
-  - **Aktionen:** „🔄 Aktualisieren“, „⏺ Aufzeichnung starten/stoppen“, „📊 HTML Export“
+  - **Aktionen:** „🔄 Aktualisieren“, „⏺ Aufzeichnung starten/stoppen“, „Live-Ansicht laden“, „📄 CSV Export“, „📊 HTML Export“
   - **Filter:** Netzwerk, Protokoll (TCP/UDP), Richtung, Kategorie, Service, „Prozessinformationen anzeigen“
   - **Presets:** Auswahl sowie „Laden“, „Speichern“, „Löschen“
 - **Ergebnis-Karte (rechts):** Verbindungstabelle, Zeilenfarbe = Kategorie.
@@ -58,6 +58,7 @@ Einheitliches PhinIT-Design (Vorlage: ActiveDirectory_Audit):
 🟣 Directory Services  (Violett)   → LDAP, LDAPS, AD Replication, Kerberos
 🔴 Remote Access       (Rot)       → SSH, Telnet, RDP, VNC, TeamViewer, WinRM
 🟡 File Services       (Gelb)      → FTP, FTPS, SMB/CIFS, NFS, NetBIOS
+🩵 Network Services    (Hellblau)  → DNS, DHCP, RADIUS, TACACS+
 ⚫ Monitoring          (Grau)      → SNMP, Syslog, NTP
 🔷 Virtualization      (Türkis)    → Hyper-V, VMware
 ```
@@ -123,11 +124,17 @@ NetBIOS (137, 138, 139)
 SNMP (161, 162)
 Syslog (514)
 NTP (123)
+```
+
+### Network Services
+```
 DNS (53)
 DHCP (67, 68)
 RADIUS (1812, 1813)
 TACACS+ (49)
 ```
+
+Gehört ein Port zu mehreren Diensten, gilt die erste passende Kategorie in der Reihenfolge Web, Email, Database, Network, File, Directory, Remote Access, Monitoring, Virtualization.
 
 ### Virtualization
 ```
@@ -227,7 +234,7 @@ Das Tool unterstützt gespeicherte Filter-Kombinationen:
 
 - Presets werden in einer `presets.json` **im selben Ordner wie das Skript bzw. die EXE** gespeichert.
 - Fehlt die Datei, wird sie beim Start mit den 7 Standard-Presets angelegt.
-- Eigene Presets ergänzen bzw. überschreiben die Standard-Presets ("Preset speichern" / "Preset löschen").
+- Ist die Datei vorhanden, gelten genau die darin gespeicherten Presets; gelöschte Standard-Presets bleiben gelöscht.
 - Eine beschädigte `presets.json` wird **nicht** überschrieben – es werden dann nur die Standard-Presets verwendet.
 - Die mitgelieferte [`presets.json`](presets.json) enthält Beispiel-Presets und wird direkt verwendet.
 - Das Skript läuft unter **Windows PowerShell 5.1** (auch als PS2EXE-Kompilat) und **PowerShell 7.x**.
@@ -256,7 +263,8 @@ Add-Type -AssemblyName Microsoft.VisualBasic   # ab V0.0.5 (InputBox für Preset
 |----------|-------|
 | `Get-NetworkConnections()` | Ruft TCP/UDP-Verbindungen ab und filtert diese |
 | `Get-ProcessNameCached()` | Resolves Process Names mit Caching |
-| `Get-HostnameFast()` | Live-Hostname-Auflösung mit 1 s Timeout und maximal 10.000 Cache-Einträgen |
+| `Resolve-HostnameBatch()` | Parallele Hostname-Auflösung, insgesamt höchstens 1,5 s Wartezeit, maximal 10.000 Cache-Einträge |
+| `Get-CsvExportRow()` | Zeilen für den CSV-Export |
 | `ConvertTo-HtmlSafe()` | HTML-Kodierung aller Report-Werte (ab V0.0.5) |
 | `Get-CategoryAndColor()` | Bestimmt Service-Kategorie basierend auf Port |
 | `Update-ProcessColumnsVisibility()` | Toggles Prozess-Spalten (beim Start, per Checkbox und beim Laden eines Presets) |

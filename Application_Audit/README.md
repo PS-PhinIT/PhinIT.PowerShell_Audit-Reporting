@@ -1,6 +1,6 @@
 # 🔍 Client Audit Tool
 
-[![Version](https://img.shields.io/badge/version-0.0.5-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.1.0-blue.svg)](CHANGELOG.md)
 [![PowerShell](https://img.shields.io/badge/PowerShell-5.1+-blue.svg)](https://github.com/PowerShell/PowerShell)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](../LICENSE)
 
@@ -10,7 +10,7 @@
 >
 > Die Version steht nicht im Dateinamen, sondern im Skript-Header, im Fenstertitel und in der [CHANGELOG.md](CHANGELOG.md).
 >
-> **Aktuelle Version:** 0.0.5 – 30.12.2026
+> **Aktuelle Version:** 0.1.0 – 30.12.2026
 
 ---
 
@@ -36,8 +36,8 @@ Das **Client Audit Tool** ist ein leistungsstarkes PowerShell-basiertes Analyset
 - ✅ **Installierte Programme** - Erfassung aller installierten Anwendungen (Registry-basiert)
 - ✅ **Windows Store Apps** - Analyse aller UWP/AppX-Pakete
 - ✅ **Laufende Prozesse** - Aktuelle Prozesse mit Speichernutzung
-- ✅ **Prefetch-Analyse** - Nutzungshäufigkeit basierend auf Prefetch-Dateien
-- ✅ **Programm-Inventar** - Vollständige Liste aller installierten Software
+- ✅ **Prefetch-Analyse** - Zuletzt ausgeführte Programme anhand der Prefetch-Dateien
+- ✅ **Autostart-Programme** - Run-/RunOnce-Schlüssel und Autostart-Ordner
 - ✅ **Event-Logs** - Anwendungs-Event-Log-Analyse
 - ✅ **Desktop-Verknüpfungen** - Erfassung aller Desktop-Shortcuts
 
@@ -125,7 +125,7 @@ Einheitliches PhinIT-Design (Vorlage: ActiveDirectory_Audit):
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
-│ Application_Audit v0.0.5                [Categories][Total Results] [Help][About]│
+│ Application_Audit v0.1.0                [Categories][Total Results] [Help][About]│
 ├───────────────────────┬──────────────────────────────────────────────────┤
 │ 📊 Client Audit       │ Audit Results   Ansicht: [Kategorie ▼]           │
 │ ▼ 🖥️ System           │                          [Export] [Clear Results]│
@@ -164,6 +164,8 @@ Erfasst alle über die Windows Registry registrierten Programme.
 - Version
 - Publisher/Hersteller
 - Installationsdatum
+- Geltungsbereich (Computer, Computer 32 Bit, Benutzer)
+- Installationspfad
 
 ---
 
@@ -199,33 +201,33 @@ Analysiert Prefetch-Dateien zur Ermittlung der Programmnutzung.
 
 **Erfasste Informationen:**
 - Programmname (aus Prefetch-Datei)
-- Letzter Zugriff
-- Erstellungsdatum
+- Letzte Ausführung (Änderungszeit der Prefetch-Datei)
+- Erste Ausführung (Erstellungszeit; nach einem Neuaufbau des Caches später)
 - Dateigröße (KB)
 
 ---
 
-### 📋 Programm-Inventar
+### 🚦 Autostart-Programme
 
-Erstellt eine bereinigte Liste aller installierten Programme (ohne Duplikate).
+Erfasst Programme, die bei der Anmeldung starten: `Run`/`RunOnce` (Computer, 32 Bit, aktueller Benutzer) und die Autostart-Ordner. Aufgabenplanung und Dienste sind nicht enthalten.
 
 **Erfasste Informationen:**
-- Programmname
-- Publisher
-- Installationspfad
+- Name
+- Befehl
+- Quelle (Registry-Schlüssel oder Ordner)
 
 ---
 
 ### 📝 Event-Logs
 
-Analysiert Application Event-Logs (letzte 100 Events, IDs: 1000, 1001, 1002).
+Analysiert Application Event-Logs (letzte 500 Events, IDs: 1000, 1001, 1002).
 
 **Erfasste Informationen:**
 - Zeitstempel
 - Event-ID
 - Level (Information/Warnung/Fehler)
 - Quelle
-- Nachricht (erste 100 Zeichen)
+- Nachricht (vollständig, einzeilig)
 
 ---
 
@@ -235,6 +237,7 @@ Erfasst alle Desktop-Shortcuts (Public + User Desktop, inkl. umgeleiteter/OneDri
 
 **Erfasste Informationen:**
 - Verknüpfungsname
+- Ziel
 - Vollständiger Pfad
 - Speicherort (Public/User Desktop)
 - Letzte Änderung
@@ -253,7 +256,7 @@ Desktop\Application_Audit_20260119_143052\
 ├── Windows_Store_Apps.csv
 ├── Laufende_Prozesse.csv
 ├── Prefetch_Analyse.csv
-├── Programm_Inventar.csv
+├── Autostart_Programme.csv
 ├── Event_Logs.csv
 └── Programmverknüpfungen.csv
 ```
@@ -293,14 +296,16 @@ Wird nur eine Kategorie ausgewertet, heißen Datei bzw. CSV-Ordner wie diese, z.
 Filtert Microsoft/Windows-bezogene Software heraus:
 
 **Gefiltert werden:**
-- Publisher enthält "Microsoft" oder "Windows"
-- Programmname enthält "Microsoft", "Windows", "Update"
-- Installations-Hotfixes (KB-Nummern)
-- System32-basierte Software
+- Publisher beginnt mit "Microsoft"
+- Programmname beginnt mit "Microsoft" oder "Windows"
+- Hotfixes mit KB-Nummer
+- Software unter `Windows\System32`, `SysWOW64` oder `SystemApps`
 
-In der GUI wirkt der Filter auf *Installierte Programme*, *Windows Store Apps* und *Programm-Inventar*.
+Programme anderer Hersteller wie „Dell Command | Update“ bleiben erhalten.
 
-Derselbe Filter steht zusätzlich im Export-Dialog ("System-Programme ausschließen") zur Verfügung und wirkt dort auf *Installierte Programme*, *Windows Store Apps* und *Programm-Inventar*.
+In der GUI wirkt der Filter auf *Installierte Programme* und *Windows Store Apps*.
+
+Derselbe Filter steht zusätzlich im Export-Dialog ("System-Programme ausschließen") zur Verfügung und wirkt dort auf *Installierte Programme* und *Windows Store Apps*.
 
 **Anwendungsfälle:**
 - Fokus auf Drittanbieter-Software

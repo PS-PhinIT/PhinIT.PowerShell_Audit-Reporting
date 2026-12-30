@@ -11,7 +11,7 @@
     Der Bericht kann als HTML exportiert werden.
 
 .NOTES
-    Version: 0.0.2
+    Version: 0.0.3
     Autor:   PhinIT
     Datum:   2026-10-14
 
@@ -28,14 +28,16 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 # CONFIGURATION
 # ===========================
 
-$script:ToolVersion = '0.0.2'
+$script:ToolVersion = '0.0.3'
 
 # Hochprivilegierte Konten (Regex, case-insensitive)
 $script:CriticalAccountPatterns = @(
     '^(\.\\)?localsystem$',
-    '^(nt authority\\)?system$',
-    'admin'
+    '^(nt authority\\)?system$'
 )
+
+# Kontoname (ohne Domäne) deutet auf ein Administratorkonto hin; wird erst nach den eingeschränkten Konten geprüft
+$script:AdminAccountPattern = 'admin'
 
 # Eingeschränkte Built-in-/virtuelle Konten und gMSA (Regex, case-insensitive)
 $script:LowPrivilegeAccountPatterns = @(
@@ -56,8 +58,14 @@ $script:CurrentServices = @()
 
 function Get-ServiceAccountInfo {
     try {
-        $services = @(Get-CimInstance -ClassName Win32_Service -Property Name, DisplayName, State, StartMode, StartName, ProcessId -ErrorAction Stop |
+        $services = @(Get-CimInstance -ClassName Win32_Service -Property Name, DisplayName, State, StartMode, StartName, ProcessId, PathName -ErrorAction Stop |
             ForEach-Object {
+                $risk = Get-AccountRiskLevel -Account $_.StartName
+                $note = ''
+                if (Test-UnquotedServicePath -PathName $_.PathName) {
+                    $note = 'Dienstpfad ohne Anführungszeichen'
+                    if ($risk -in @('Normal', 'Unknown')) { $risk = 'Warning' }
+                }
                 [PSCustomObject]@{
                     'Name'           = $_.Name
                     'DisplayName'    = $_.DisplayName
@@ -65,7 +73,9 @@ function Get-ServiceAccountInfo {
                     'StartMode'      = $_.StartMode
                     'ServiceAccount' = $_.StartName
                     'ProcessID'      = $_.ProcessId
-                    'RiskLevel'      = Get-AccountRiskLevel -Account $_.StartName
+                    'PathName'       = $_.PathName
+                    'RiskLevel'      = $risk
+                    'Note'           = $note
                 }
             })
         return $services
@@ -74,6 +84,13 @@ function Get-ServiceAccountInfo {
         [System.Windows.MessageBox]::Show("Fehler beim Abrufen der Services: $($_.Exception.Message)", "Fehler", "OK", "Error") | Out-Null
         return $null
     }
+}
+
+# Dienstpfad mit Leerzeichen, aber ohne Anführungszeichen: ermöglicht Rechteausweitung über C:\Program.exe usw.
+function Test-UnquotedServicePath {
+    param([AllowNull()][string]$PathName)
+    if ([string]::IsNullOrWhiteSpace($PathName) -or $PathName -match '^\s*"') { return $false }
+    return ($PathName -match '^\s*(.+?\.exe)(\s|$)' -and $Matches[1] -match '\s')
 }
 
 function Get-AccountRiskLevel {
@@ -90,6 +107,9 @@ function Get-AccountRiskLevel {
     foreach ($pattern in $script:LowPrivilegeAccountPatterns) {
         if ($accountName -match $pattern) { return 'Normal' }
     }
+
+    # Nur den Kontonamen prüfen, nicht die Domäne (z. B. CORP-ADMIN\svc_backup)
+    if (($accountName -split '\\')[-1] -match $script:AdminAccountPattern) { return 'Critical' }
 
     # Benutzerdefiniertes Konto (Passwort wird im Dienst-Manager gespeichert)
     return 'Warning'
@@ -168,7 +188,7 @@ function Export-HTMLReport {
         </div>
         <div class="info">
             <strong>Information:</strong> Dieser Report zeigt alle installierten Services und hebt kritische Konten hervor.
-            Kritisch = LocalSystem/Administrator-Konten, Warnung = benutzerdefinierte Dienstkonten, Normal = eingeschränkte Built-in-/virtuelle Konten.
+            Kritisch = LocalSystem/Administrator-Konten, Warnung = benutzerdefinierte Dienstkonten oder Dienstpfade ohne Anführungszeichen, Normal = eingeschränkte Built-in-/virtuelle Konten.
         </div>
         <h2>Zusammenfassung</h2>
         <div class="summary">
@@ -198,7 +218,9 @@ function Export-HTMLReport {
                     <th>Status</th>
                     <th>Starttyp</th>
                     <th>Konto</th>
+                    <th>Pfad</th>
                     <th>Risiko</th>
+                    <th>Hinweis</th>
                 </tr>
             </thead>
             <tbody>
@@ -214,7 +236,9 @@ function Export-HTMLReport {
                     <td>$(ConvertTo-HtmlText $service.State)</td>
                     <td>$(ConvertTo-HtmlText $service.StartMode)</td>
                     <td>$(ConvertTo-HtmlText $service.ServiceAccount)</td>
+                    <td>$(ConvertTo-HtmlText $service.PathName)</td>
                     <td>$(ConvertTo-HtmlText $service.RiskLevel)</td>
+                    <td>$(ConvertTo-HtmlText $service.Note)</td>
                 </tr>
 
 "@)
@@ -296,6 +320,8 @@ $xaml = @"
                 <DataGridTextColumn Header="Starttyp" Binding="{Binding StartMode}" Width="100"/>
                 <DataGridTextColumn Header="Konto" Binding="{Binding ServiceAccount}" Width="250"/>
                 <DataGridTextColumn Header="Risiko" Binding="{Binding RiskLevel}" Width="100"/>
+                <DataGridTextColumn Header="Hinweis" Binding="{Binding Note}" Width="220"/>
+                <DataGridTextColumn Header="Pfad" Binding="{Binding PathName}" Width="400"/>
             </DataGrid.Columns>
             <DataGrid.RowStyle>
                 <Style TargetType="DataGridRow">
@@ -405,7 +431,7 @@ $ExportBtn.Add_Click({
 $CopyBtn.Add_Click({
     if ($ServiceGrid.SelectedItem) {
         $item = $ServiceGrid.SelectedItem
-        $text = "$($item.Name) | $($item.DisplayName) | $($item.State) | $($item.StartMode) | $($item.ServiceAccount) | $($item.RiskLevel)"
+        $text = "$($item.Name) | $($item.DisplayName) | $($item.State) | $($item.StartMode) | $($item.ServiceAccount) | $($item.RiskLevel) | $($item.Note) | $($item.PathName)"
         [System.Windows.Clipboard]::SetText($text)
         [System.Windows.MessageBox]::Show("✓ In Zwischenablage kopiert!", "Erfolg", "OK", "Information") | Out-Null
     } else {

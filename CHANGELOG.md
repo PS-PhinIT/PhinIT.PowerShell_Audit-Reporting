@@ -5,12 +5,36 @@ Repository-weite Änderungen. Modulspezifische Änderungen stehen in der jeweili
 | Modul | Aktuelle Version | Changelog |
 |-------|------------------|-----------|
 | ActiveDirectory_Audit | 0.7.1 | [ActiveDirectory_Audit/CHANGELOG.md](ActiveDirectory_Audit/CHANGELOG.md) |
-| WindowsServer_Audit (WindowsServer_Audit) | 0.4.6 | [WindowsServer_Audit/CHANGELOG.md](WindowsServer_Audit/CHANGELOG.md) |
-| Application_Audit | 0.0.5 | [Application_Audit/CHANGELOG.md](Application_Audit/CHANGELOG.md) |
-| Connections_Audit | 0.0.9 | [Connections_Audit/CHANGELOG.md](Connections_Audit/CHANGELOG.md) |
+| WindowsServer_Audit (WindowsServer_Audit) | 0.5.0 | [WindowsServer_Audit/CHANGELOG.md](WindowsServer_Audit/CHANGELOG.md) |
+| Application_Audit | 0.1.0 | [Application_Audit/CHANGELOG.md](Application_Audit/CHANGELOG.md) |
+| Connections_Audit | 0.1.0 | [Connections_Audit/CHANGELOG.md](Connections_Audit/CHANGELOG.md) |
+| Service_Report | 0.0.3 | [Service_Report/CHANGELOG.md](Service_Report/CHANGELOG.md) |
 
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). Repository-Einträge sind nach Datum und Pull Request benannt.
 Grundlage sind die [Pull Requests](https://github.com/PS-PhinIT/PhinIT.PowerShell_Auditing-Reporting/pulls?q=is%3Apr) des Repositorys; der Stand vor dem ersten Pull Request (Erstimport) wurde aus der Git-Historie rekonstruiert.
+
+## 2026-12-30 – Pull Request [#5](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/5): Dritte Audit-Runde – übrige Module
+
+Ergebnisse in [AUDIT.md](AUDIT.md#dritte-audit-runde-30122026), Details in den Modul-Changelogs.
+
+### Hinzugefügt
+- **WindowsServer_Audit 0.5.0:** Bereich „Security Baseline“ mit 12 bewerteten Reports sowie Time Synchronization, Pending Reboot, Missing Updates und Windows Update Settings.
+- **Application_Audit 0.1.0:** Kategorie „Autostart-Programme“.
+- **Connections_Audit 0.1.0:** CSV-Export und Kategorie „Network Services“.
+- **Service_Report 0.0.3:** Erkennung von Dienstpfaden ohne Anführungszeichen.
+
+### Entfernt
+- **WindowsServer_Audit 0.5.0:** drei doppelte Reports.
+- **Application_Audit 0.1.0:** Programm-Inventar (Teilmenge von „Installierte Programme“).
+
+### Behoben
+- **WindowsServer_Audit 0.5.0:** stillschweigend abgeschnittene Listen, verschluckte Fehler, leere Spalten.
+- **Application_Audit 0.1.0:** Windows-Filter blendete fremde Software aus.
+- **Connections_Audit 0.1.0:** Preset „DNS Monitoring“ immer leer; wechselnde Kategorien; gelöschte Standard-Presets kamen zurück.
+- **Service_Report 0.0.3:** Fehlalarme bei virtuellen Dienstkonten und gMSA.
+
+### Dokumentation
+- Root-README um Service_Report ergänzt; WindowsServer_Audit-README an die tatsächlichen Reports angepasst.
 
 ## 2026-12-30 – Pull Request [#4](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/4): Report Builder und Security-HeatMap
 

@@ -110,7 +110,7 @@ Erneute Prüfung aller Module nach Pull Request [#1](https://github.com/PS-PhinI
 
 ## Dritte Audit-Runde (30.12.2026)
 
-Prüfung auf Sicherheit, Fehler, Lücken und Performance sowie auf fehlende und überflüssige Reports ([Pull Request #3](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/3)). Dieser Abschnitt umfasst **ActiveDirectory_Audit**; die übrigen Module folgen in einem eigenen Pull Request.
+Prüfung auf Sicherheit, Fehler, Lücken und Performance sowie auf fehlende und überflüssige Reports ([Pull Request #3](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/3)). Die erste Tabelle umfasst **ActiveDirectory_Audit**, die zweite die übrigen Module (Pull Request [#5](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/5)).
 
 | Bereich | Befund | Status |
 |---------|--------|--------|
@@ -124,6 +124,21 @@ Prüfung auf Sicherheit, Fehler, Lücken und Performance sowie auf fehlende und 
 
 **Prüfergebnis:** 0 Parserfehler, PSScriptAnalyzer ohne Fehler der Stufe „Error“, alle 145 Report-Buttons mit Steuerelement und Handler verbunden. Neue und wesentlich geänderte Reports wurden mit simulierten AD-Daten unter PowerShell 7 getestet. **Nicht geprüft:** Oberfläche unter Windows und Abfragen gegen eine echte Domäne.
 
+### Übrige Module
+
+| Modul | Bereich | Befund | Status |
+|-------|---------|--------|--------|
+| WindowsServer_Audit | Report-Abdeckung | Fehlend: Härtungsprüfungen (Anmeldedaten, SMB, TLS, RDP/WinRM, Dienste, Autostart, Audit Policy, PowerShell, Ereignisprotokolle, BitLocker, LAPS), Zeitsynchronisation, ausstehender Neustart, fehlende Updates | ✅ 16 Reports ergänzt (0.5.0) |
+| WindowsServer_Audit | Report-Abdeckung | Überflüssig: Functional Levels, Sites & Subnets, doppelte DC-Übersicht | ✅ Entfernt (0.5.0) |
+| WindowsServer_Audit | Funktionen | Listen ohne Hinweis nach 20 bis 100 Einträgen abgeschnitten; Fehler verschluckt; Zählung bei einem Treffer | ✅ Behoben (0.5.0) |
+| WindowsServer_Audit | Verweise | README beschrieb nicht vorhandene Funktionen (DRAW.IO-Export, AD FS, AD RMS, HGS u. a.) | ✅ Korrigiert |
+| Application_Audit | Funktionen | Windows-Filter zu breit; Prefetch mit unzuverlässiger Zugriffszeit; Programm-Inventar redundant; Autostart fehlte | ✅ Behoben (0.1.0) |
+| Connections_Audit | Performance | Hostname-Auflösung blockierte die Oberfläche bis zu 1 s je Adresse | ✅ Parallel, insgesamt höchstens 1,5 s (0.1.0) |
+| Connections_Audit | Funktionen | Preset „DNS Monitoring“ immer leer; Kategorie bei mehrfach belegten Ports zufällig; gelöschte Presets kamen zurück; kein CSV-Export | ✅ Behoben (0.1.0) |
+| Service_Report | Sicherheit | Dienstpfade ohne Anführungszeichen nicht erkannt; Fehlalarme bei virtuellen Konten und gMSA | ✅ Behoben (0.0.3) |
+
+**Prüfergebnis:** 0 Parserfehler, PSScriptAnalyzer ohne Fehler der Stufe „Error“, XAML wohlgeformt, keine fehlenden `FindName`-Referenzen, alle 115 Audit-Buttons in WindowsServer_Audit verbunden. Die Security Baseline und die geänderten Funktionen der übrigen Module wurden mit simulierten Daten unter PowerShell 7 getestet. **Nicht geprüft:** Oberfläche unter Windows, die überarbeiteten Bestandsreports von WindowsServer_Audit und Abfragen gegen reale Server.
+
 ---
 
 ## Empfehlungen
@@ -133,4 +148,4 @@ Prüfung auf Sicherheit, Fehler, Lücken und Performance sowie auf fehlende und 
 3. PSScriptAnalyzer in eine CI-Pipeline aufnehmen.
 4. Neu implementierte Reports (ActiveDirectory_Audit) und korrigierte Rollen-Abfragen (WindowsServer_Audit: DHCP-Servereinstellungen, `Get-WBBackupSet`, DNS-Signaturschlüssel) gegen reale Umgebungen verifizieren – Eigenschaftsnamen konnten nur gegen Dokumentation/Mocks geprüft werden.
 5. ~~Einheitliche Oberfläche für alle Module umsetzen.~~ ✅ Umgesetzt in der zweiten Audit-Runde (Vorlage: ActiveDirectory_Audit, Vorgaben in [CONTRIBUTING.md](CONTRIBUTING.md#einheitliche-oberfläche-gui)).
-6. Connections_Audit: Abfrage der Verbindungen (Aktualisieren/Aufzeichnung) wie in WindowsServer_Audit/Application_Audit in einen Hintergrund-Runspace verlagern.
+6. Connections_Audit: Die Hostname-Auflösung ist seit 0.1.0 zeitlich begrenzt; weiterhin offen ist, die Abfrage der Verbindungen (Aktualisieren/Aufzeichnung) wie in WindowsServer_Audit/Application_Audit in einen Hintergrund-Runspace zu verlagern.

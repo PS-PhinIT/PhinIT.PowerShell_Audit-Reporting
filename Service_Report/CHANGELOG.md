@@ -5,8 +5,20 @@ Alle nennenswerten Änderungen an Service_Report werden in dieser Datei dokument
 Das Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/),
 und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
-> Hinweis: Für dieses Repository existieren keine Pull Requests. Die Version 0.0.1 wurde aus dem
+> Hinweis: Ab 0.0.3 entspricht jeder Eintrag einem Pull Request. Die Version 0.0.1 wurde aus dem
 > Script-Header und der Git-Historie rekonstruiert (Datum = Aufnahme ins Repository).
+
+---
+
+## [0.0.3] - 2026-12-30
+
+Pull Request: [#5](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/5)
+
+### 🔒 Sicherheit
+- Neu: Dienstpfade mit Leerzeichen ohne Anführungszeichen werden erkannt (Spalten „Hinweis“ und „Pfad“) und mindestens als Warnung eingestuft.
+
+### 🐛 Behoben
+- Virtuelle Dienstkonten und gMSA mit „admin“ im Namen sowie Konten aus Domänen mit „admin“ im Domänennamen galten fälschlich als kritisch.
 
 ---
 
@@ -43,5 +55,5 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
-**Aktuelle Version:** 0.0.2  
+**Aktuelle Version:** 0.0.3  
 **Autor:** PhinIT
