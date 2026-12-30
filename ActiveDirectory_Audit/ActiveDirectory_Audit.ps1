@@ -1,7 +1,7 @@
 ﻿<#
 ================================================================================
     ActiveDirectory_Audit - Active Directory Reporting Tool
-    Version: 0.7.4
+    Version: 0.7.5
     
     Beschreibung:
     Umfassendes Reporting-Tool für Active Directory mit moderner WPF-GUI.
@@ -39,9 +39,14 @@ AUTOR:
 ================================================================================
 #>
 
+param(
+    # Nur intern: Auftragsordner des Gesamtberichts. Das Skript arbeitet dann ohne Fenster die Berichte ab (siehe Start-ADFullReport).
+    [string]$FullReportJob
+)
+
 # Name, Version und Stand zentral – werden in Fenstertitel, Kopf-/Fußzeile und im Info-Dialog verwendet
 $script:AppName    = 'ActiveDirectory_Audit'
-$script:AppVersion = '0.7.4'
+$script:AppVersion = '0.7.5'
 $script:AppDate    = '30.12.2026'
 
 [xml]$Global:XAML = @"
@@ -6719,18 +6724,21 @@ Function Get-NestedGroups {
                     if ($parentLevel -gt $maxParentLevel) {
                         $maxParentLevel = $parentLevel
                     }
+                    if ($maxParentLevel -ge 999) { break }
                 }
             }
             
-            if ($maxParentLevel -ge 999) { return 999 }  # Zirkelbezug weiterreichen
-            $LevelCache[$groupName] = $maxParentLevel + 1
+            # Zirkelbezug weiterreichen; auch dieses Ergebnis merken, sonst wächst der Aufwand exponentiell
+            $LevelCache[$groupName] = if ($maxParentLevel -ge 999) { 999 } else { $maxParentLevel + 1 }
             return $LevelCache[$groupName]
         }
         
         # Generate tree path visualization
         function Get-TreePath($groupName, $level = 0, $prefix = "", $isLast = $true, $visited = @()) {
             # Zirkuläre Verschachtelung bzw. sehr tiefe Bäume abbrechen (sonst Endlosrekursion)
-            if ($visited -contains $groupName -or $level -gt 10) { return $prefix + "└─ $groupName (...)" }
+            # Mehrfach verschachtelte Gruppen erscheinen in jedem Zweig: Baum auf 200 Einträge begrenzen
+            $treeState.Count++
+            if ($visited -contains $groupName -or $level -gt 10 -or $treeState.Count -gt 200) { return $prefix + "└─ $groupName (...)" }
             $visited += $groupName
             $connector = ""
             if ($level -eq 0) { 
@@ -6752,6 +6760,7 @@ Function Get-NestedGroups {
                 }
                 
                 for ($i = 0; $i -lt $children.Count; $i++) {
+                    if ($treeState.Count -gt 200) { $treePath += "`n" + $childPrefix + "└─ (...)"; break }
                     $childIsLast = ($i -eq $children.Count - 1)
                     $childPath = Get-TreePath $children[$i] ($level + 1) $childPrefix $childIsLast $visited
                     $treePath += "`n" + $childPath
@@ -6789,6 +6798,7 @@ Function Get-NestedGroups {
                 # Generate tree visualization for this group's hierarchy
                 $treeStructure = ""
                 if ($GroupHierarchy[$groupKey].Parents.Count -eq 0) {
+                    $treeState = @{ Count = 0 }
                     $treeStructure = Get-TreePath $groupKey
                 } else {
                     $treeStructure = "Child of: " + ($GroupHierarchy[$groupKey].Parents -join ", ")
@@ -10898,14 +10908,15 @@ function Get-PrivilegeEscalationPaths {
                         $identityObject = $null
                         $escapedIdentity = $identityName -replace "'", "''"
                         $identityFilter = "SamAccountName -eq '$escapedIdentity' -or Name -eq '$escapedIdentity'"
-                        try {
+                        # Nicht auflösbare SIDs gibt es unter keinem Kontonamen: Suche und zugehörige Warnungen sparen
+                        if ($identityName -notmatch '^S-1-') { try {
                             $identityObject = Get-ADUser -Filter $identityFilter -Properties Description, LastLogonDate, whenCreated, AdminCount -ErrorAction Stop | Select-Object -First 1
                             # Get-ADUser -Filter liefert bei Gruppen kein Ergebnis und keinen Fehler
                             if (-not $identityObject) { $identityObject = Get-ADGroup -Filter $identityFilter -Properties Description, whenCreated, AdminCount -ErrorAction Stop | Select-Object -First 1 }
-                            if (-not $identityObject) { $identityObject = Get-ADComputer -Filter $identityFilter -Properties Description, LastLogonDate, whenCreated, AdminCount -ErrorAction Stop | Select-Object -First 1 }
+                            if (-not $identityObject) { $identityObject = Get-ADComputer -Filter $identityFilter -Properties Description, LastLogonDate, whenCreated, AdminCount -ErrorAction Stop -WarningAction SilentlyContinue | Select-Object -First 1 }
                         } catch {
                             Write-ADReportLog -Message "Identity '$identityName' could not be resolved: $($_.Exception.Message)" -Type Warning
-                        }
+                        } }
                         
                         if ($identityObject) {
                             $objectType = switch ($identityObject.ObjectClass) { "group" { "Security Group" } "computer" { "Computer Account" } default { "User Account" } }
@@ -16626,7 +16637,7 @@ function Show-FullReportDialog {
     [xml]$dialogXaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Gesamtbericht" Width="600" Height="720" MinWidth="480" MinHeight="460" ResizeMode="CanResizeWithGrip"
+        Title="Gesamtbericht" Width="620" Height="720" MinWidth="600" MinHeight="460" ResizeMode="CanResizeWithGrip"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI" Background="White">
     <Grid Margin="20">
         <Grid.RowDefinitions>
@@ -16652,6 +16663,13 @@ function Show-FullReportDialog {
             <RadioButton x:Name="RadioCsv" Content="CSV" Margin="0,0,14,0" />
             <RadioButton x:Name="RadioHtml" Content="HTML" Margin="0,0,14,0" />
             <RadioButton x:Name="RadioBoth" Content="CSV und HTML" IsChecked="True" />
+            <TextBlock Text="Zeitlimit je Bericht:" FontWeight="SemiBold" Margin="28,0,8,0" />
+            <ComboBox x:Name="ComboTimeout" Width="110" Margin="0,-4,0,-4" SelectedIndex="1" ToolTip="Ein Bericht, der länger braucht, wird beendet und in der Übersicht vermerkt; danach geht es mit dem nächsten weiter.">
+                <ComboBoxItem Content="10 Minuten" Tag="10" />
+                <ComboBoxItem Content="30 Minuten" Tag="30" />
+                <ComboBoxItem Content="60 Minuten" Tag="60" />
+                <ComboBoxItem Content="ohne" Tag="0" />
+            </ComboBox>
         </StackPanel>
         <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right">
             <Button x:Name="ButtonStart" Content="Starten" Width="100" Height="30" Margin="0,0,8,0" IsDefault="True" />
@@ -16662,7 +16680,7 @@ function Show-FullReportDialog {
 '@
     $dialog = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $dialogXaml))
     $dialog.Owner = $Global:Window
-    $dialog.FindName('TextInfo').Text = "Die ausgewählten Bereiche werden nacheinander ausgewertet und einzeln gespeichert unter:`n$Folder`n`nIn großen Umgebungen kann das länger dauern. Der Lauf lässt sich zwischen zwei Bereichen abbrechen."
+    $dialog.FindName('TextInfo').Text = "Die ausgewählten Bereiche werden nacheinander ausgewertet und einzeln gespeichert unter:`n$Folder`n`nIn großen Umgebungen kann das länger dauern. Der Lauf lässt sich jederzeit abbrechen."
 
     $script:FullReportDialog = @{
         Window     = $dialog
@@ -16719,6 +16737,7 @@ function Show-FullReportDialog {
         $script:FullReportExcluded = @($allBoxes | Where-Object { -not $_.IsChecked } | ForEach-Object { $_.Tag.Button.Name })
         [PSCustomObject]@{
             Items   = @($allBoxes | Where-Object { $_.IsChecked } | ForEach-Object { $_.Tag })
+            TimeoutMinutes = [int]$dialog.FindName('ComboTimeout').SelectedItem.Tag
             Formats = if ($dialog.FindName('RadioCsv').IsChecked) { @('CSV') } elseif ($dialog.FindName('RadioHtml').IsChecked) { @('HTML') } else { @('CSV', 'HTML') }
         }
     } finally {
@@ -16742,66 +16761,239 @@ function Get-ADFullReportItem {
     }
 }
 
-# Führt die Berichte aus und legt je Bereich eine Datei ab. Fehler in einem Bereich beenden den Lauf nicht.
-# RunReport startet einen Bericht und gibt dessen Zeilen zurück, BeforeReport aktualisiert die Anzeige.
-function Invoke-ADFullReport {
-    param(
-        [Parameter(Mandatory=$true)][object[]]$Items,
-        [Parameter(Mandatory=$true)][string]$Folder,
-        [Parameter(Mandatory=$true)][string[]]$Formats,
-        [Parameter(Mandatory=$true)][scriptblock]$RunReport,
-        [scriptblock]$BeforeReport = {},
-        # Umfang für die Überschrift der Übersicht, z. B. "12 von 140 Bereichen"
-        [string]$Scope = 'alle Bereiche'
-    )
-    $overview = New-Object System.Collections.Generic.List[object]
-    $number = 0
-    foreach ($item in $Items) {
-        $number++
-        & $BeforeReport $number $Items.Count $item | Out-Null
-        $entry = [PSCustomObject][ordered]@{
-            Nr = $number; Kategorie = $item.Category; Bereich = $item.Area; Status = 'Abgebrochen'
-            Anzahl = 0; CSV = '-'; HTML = '-'; DauerSekunden = 0; Hinweis = ''
-        }
-        $overview.Add($entry)
-        if ($script:FullReportCancel) { continue }
+# Der Gesamtbericht läuft in einem eigenen, unsichtbaren PowerShell-Prozess (Hilfsprozess). Das Fenster bleibt dadurch
+# bedienbar, und ein hängender oder abstürzender Bericht kostet nur diesen Bericht. Austausch über den Auftragsordner:
+#   job.json    Auftrag (Berichte, Zielordner, Formate)
+#   <Nr>.start  Bericht wurde begonnen
+#   <Nr>.json   Bericht ist fertig (Zeile der Übersicht); ein neu gestarteter Hilfsprozess überspringt ihn
+#   error.txt   Fehler vor oder zwischen den Berichten
+$script:FullReportRun = $null
 
-        $script:FullReportErrors = New-Object System.Collections.Generic.List[string]
-        $watch = [System.Diagnostics.Stopwatch]::StartNew()
-        try {
-            $rows = @(& $RunReport $item | Where-Object { $null -ne $_ })
-            $entry.Anzahl = $rows.Count
-            if ($rows.Count -gt 0) {
-                if ($Formats -contains 'CSV') {
-                    $name = Get-ExportFileName -Area $item.Area -Extension 'csv'
-                    Export-ADReportCsv -Rows $rows -Path (Join-Path $Folder $name)
-                    $entry.CSV = $name
-                }
-                if ($Formats -contains 'HTML') {
-                    $name = Get-ExportFileName -Area $item.Area -Extension 'html'
-                    Export-ADReportHtml -Rows $rows -Path (Join-Path $Folder $name) -Area $item.Area
-                    $entry.HTML = $name
-                }
-            }
-            $entry.Status = if ($script:FullReportErrors.Count -gt 0) { 'Fehler' } elseif ($rows.Count -eq 0) { 'Keine Daten' } else { 'OK' }
-        } catch {
-            $entry.Status = 'Fehler'
-            $script:FullReportErrors.Add($_.Exception.Message)
-        }
-        $entry.Hinweis = @($script:FullReportErrors | Select-Object -Unique) -join ' | '
-        $entry.DauerSekunden = [math]::Round($watch.Elapsed.TotalSeconds, 1)
+function New-ADFullReportEntry {
+    param([int]$Number, $Item, [string]$Status, [double]$Seconds = 0, [string]$Note = '')
+    [PSCustomObject][ordered]@{
+        Nr = $Number; Kategorie = $Item.Category; Bereich = $Item.Area; Status = $Status
+        Anzahl = 0; CSV = '-'; HTML = '-'; DauerSekunden = [math]::Round($Seconds, 1); Hinweis = $Note
     }
-
-    if ($Formats -contains 'CSV') { Export-ADReportCsv -Rows $overview -Path (Join-Path $Folder (Get-ExportFileName -Area '00_Uebersicht' -Extension 'csv')) }
-    if ($Formats -contains 'HTML') { Export-ADReportHtml -Rows $overview -Path (Join-Path $Folder (Get-ExportFileName -Area '00_Uebersicht' -Extension 'html')) -Area "Gesamtbericht (Übersicht, $Scope)" -LinkFiles }
-    return $overview.ToArray()
 }
 
-# Button "Gesamtbericht": Ordner und Format abfragen, dann alle Bereiche abarbeiten. Während des Laufs bricht der Button ab.
+# Führt einen Bericht aus und legt je Format eine Datei ab. RunReport startet ihn und gibt dessen Zeilen zurück.
+function Invoke-ADFullReportItem {
+    param(
+        [Parameter(Mandatory=$true)][int]$Number,
+        [Parameter(Mandatory=$true)]$Item,
+        [Parameter(Mandatory=$true)][string]$Folder,
+        [Parameter(Mandatory=$true)][string[]]$Formats,
+        [Parameter(Mandatory=$true)][scriptblock]$RunReport
+    )
+    $entry = New-ADFullReportEntry -Number $Number -Item $Item -Status 'OK'
+    $script:FullReportErrors = New-Object System.Collections.Generic.List[string]
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    try {
+        $rows = @(& $RunReport $Item | Where-Object { $null -ne $_ })
+        $entry.Anzahl = $rows.Count
+        if ($rows.Count -gt 0) {
+            if ($Formats -contains 'CSV') {
+                $name = Get-ExportFileName -Area $Item.Area -Extension 'csv'
+                Export-ADReportCsv -Rows $rows -Path (Join-Path $Folder $name)
+                $entry.CSV = $name
+            }
+            if ($Formats -contains 'HTML') {
+                $name = Get-ExportFileName -Area $Item.Area -Extension 'html'
+                Export-ADReportHtml -Rows $rows -Path (Join-Path $Folder $name) -Area $Item.Area
+                $entry.HTML = $name
+            }
+        }
+        $entry.Status = if ($script:FullReportErrors.Count -gt 0) { 'Fehler' } elseif ($rows.Count -eq 0) { 'Keine Daten' } else { 'OK' }
+    } catch {
+        $entry.Status = 'Fehler'
+        $script:FullReportErrors.Add($_.Exception.Message)
+    }
+    $entry.Hinweis = @($script:FullReportErrors | Select-Object -Unique) -join ' | '
+    $entry.DauerSekunden = [math]::Round($watch.Elapsed.TotalSeconds, 1)
+    return $entry
+}
+
+# Schreibt die Ergebniszeile erst vollständig und benennt sie dann um, damit nie eine halbe Datei gelesen wird
+function Save-ADFullReportEntry {
+    param([string]$JobFolder, $Entry)
+    $temp = Join-Path $JobFolder "$($Entry.Nr).tmp"
+    $Entry | ConvertTo-Json | Set-Content -LiteralPath $temp -Encoding UTF8 -ErrorAction Stop
+    Move-Item -LiteralPath $temp -Destination (Join-Path $JobFolder "$($Entry.Nr).json") -Force -ErrorAction Stop
+}
+
+# Hilfsprozess: arbeitet alle noch offenen Berichte des Auftrags ab (Fenster ist geladen, wird aber nie angezeigt)
+function Invoke-ADFullReportWorker {
+    param([Parameter(Mandatory=$true)][string]$JobFolder)
+    try {
+        $job = Get-Content -LiteralPath (Join-Path $JobFolder 'job.json') -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
+        $script:FullReportRunning = $true
+        $ConfirmPreference = 'None'
+        $number = 0
+        foreach ($item in $job.Items) {
+            $number++
+            if (Test-Path -LiteralPath (Join-Path $JobFolder "$number.json")) { continue }
+            # Tool beendet: nicht unbemerkt weiterlaufen
+            if (-not (Get-Process -Id $job.ParentId -ErrorAction SilentlyContinue)) { return }
+            Set-Content -LiteralPath (Join-Path $JobFolder "$number.start") -Value '' -ErrorAction Stop
+            $entry = Invoke-ADFullReportItem -Number $number -Item $item -Folder $job.Folder -Formats @($job.Formats) -RunReport {
+                param($Item)
+                $Global:DataGridResults.ItemsSource = $null
+                $Global:Window.FindName($Item.Name).RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
+                $Global:DataGridResults.ItemsSource
+            }
+            Save-ADFullReportEntry -JobFolder $JobFolder -Entry $entry
+        }
+    } catch {
+        Set-Content -LiteralPath (Join-Path $JobFolder 'error.txt') -Value $_.Exception.Message -Encoding UTF8 -ErrorAction SilentlyContinue
+    }
+}
+
+# Programm und Argumente des Hilfsprozesses (Skript oder kompilierte EXE)
+function Get-ADFullReportWorkerCommand {
+    param([Parameter(Mandatory=$true)][string]$JobFolder)
+    $hostPath = (Get-Process -Id $PID).Path
+    $isPowerShell = $hostPath -match '[\\/](powershell|powershell_ise|pwsh)(\.exe)?$'
+    if ("$($Host.Name)" -like '*PS2EXE*' -or (-not $PSCommandPath -and -not $isPowerShell)) { return @{ FileName = $hostPath; Arguments = "-FullReportJob `"$JobFolder`"" } }
+    if (-not $PSCommandPath) { throw 'Der Gesamtbericht benötigt die gespeicherte Skriptdatei. Bitte das Tool über die Datei ActiveDirectory_Audit.ps1 starten.' }
+    if ($hostPath -notmatch '[\\/](powershell|pwsh)(\.exe)?$') { $hostPath = Join-Path $PSHOME $(if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh.exe' } else { 'powershell.exe' }) }
+    # Gleiche Ausführungsrichtlinie wie das laufende Tool; "Unrestricted" würde bei heruntergeladenen Dateien nachfragen
+    $policy = [string](Get-ExecutionPolicy)
+    if ($policy -eq 'Unrestricted') { $policy = 'Bypass' }
+    # NonInteractive: Eine Eingabeabfrage wird zum Fehler des Berichts, statt unsichtbar zu warten
+    return @{ FileName = $hostPath; Arguments = "-NoLogo -NoProfile -NonInteractive -STA -ExecutionPolicy $policy -File `"$PSCommandPath`" -FullReportJob `"$JobFolder`"" }
+}
+
+function Start-ADFullReportWorker {
+    $run = $script:FullReportRun
+    $command = Get-ADFullReportWorkerCommand -JobFolder $run.JobFolder
+    $info = New-Object System.Diagnostics.ProcessStartInfo
+    $info.FileName = $command.FileName
+    $info.Arguments = $command.Arguments
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $run.Process = [System.Diagnostics.Process]::Start($info)
+    $run.Since = Get-Date
+    $run.Started = $false
+}
+
+function Stop-ADFullReportWorker {
+    $process = $script:FullReportRun.Process
+    if ($null -eq $process) { return }
+    try {
+        if (-not $process.HasExited) {
+            $process.Kill()
+            [void]$process.WaitForExit(5000)
+        }
+    } catch {
+        Write-DebugLog "Hilfsprozess konnte nicht beendet werden: $($_.Exception.Message)" "FullReport"
+    }
+    $process.Dispose()
+    $script:FullReportRun.Process = $null
+}
+
+# Vom Zeitgeber aufgerufen: Ergebnisse übernehmen, hängende oder abgestürzte Berichte vermerken und danach fortsetzen
+function Update-ADFullReportRun {
+    $run = $script:FullReportRun
+    if ($null -eq $run) { return }
+
+    # Zuerst den Prozesszustand, dann die Dateien lesen: Sonst ginge ein Ergebnis kurz vor dem Prozessende verloren
+    $exited = $run.Process.HasExited
+    while ($run.Overview.Count -lt $run.Items.Count) {
+        $file = Join-Path $run.JobFolder "$($run.Overview.Count + 1).json"
+        if (-not (Test-Path -LiteralPath $file)) { break }
+        $entry = Get-Content -LiteralPath $file -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
+        $run.Overview.Add($entry)
+        Write-ADReportLog -Message "Gesamtbericht $($entry.Nr)/$($run.Items.Count) $($entry.Bereich): $($entry.Status), $($entry.Anzahl) Zeilen, $($entry.DauerSekunden) s" -Type $(if ($entry.Status -in 'OK', 'Keine Daten') { 'Info' } else { 'Warning' }) -Terminal
+        $run.Since = Get-Date
+        $run.Started = $false
+        $run.StartFailures = 0
+    }
+    if ($run.Overview.Count -ge $run.Items.Count) { Complete-ADFullReport; return }
+
+    $number = $run.Overview.Count + 1
+    $item = $run.Items[$number - 1]
+    if (-not $run.Started -and (Test-Path -LiteralPath (Join-Path $run.JobFolder "$number.start"))) {
+        $run.Started = $true
+        $run.Since = Get-Date
+        Write-ADReportLog -Message "Gesamtbericht $number/$($run.Items.Count) $($item.Area): gestartet" -Type Info -Terminal
+    }
+    $elapsed = (Get-Date) - $run.Since
+    $Global:ButtonFullReport.Content = "Abbrechen ($number/$($run.Items.Count))"
+    $Global:TextBlockStatus.Text = if ($run.Started) { "Gesamtbericht $number von $($run.Items.Count): $($item.Area) ({0:N0}:{1:00})" -f [math]::Floor($elapsed.TotalMinutes), $elapsed.Seconds } else { "Gesamtbericht $number von $($run.Items.Count) wird vorbereitet..." }
+
+    # Der Start selbst braucht nur Sekunden und ist auch ohne Zeitlimit auf 10 Minuten begrenzt
+    $limit = if ($run.Started) { $run.TimeoutMinutes } else { 10 }
+    $timedOut = $limit -gt 0 -and $elapsed.TotalMinutes -ge $limit
+    if (-not $exited -and -not $timedOut) { return }
+
+    $exitCode = if ($exited) { $run.Process.ExitCode } else { 0 }
+    Stop-ADFullReportWorker
+    if ($run.Started) {
+        $entry = if ($timedOut -and -not $exited) { New-ADFullReportEntry -Number $number -Item $item -Status 'Zeitüberschreitung' -Seconds $elapsed.TotalSeconds -Note "Nach $limit Minuten beendet" }
+            else { New-ADFullReportEntry -Number $number -Item $item -Status 'Fehler' -Seconds $elapsed.TotalSeconds -Note ("Der Bericht hat den Hilfsprozess unerwartet beendet (Code 0x{0:X8})" -f $exitCode) }
+        Save-ADFullReportEntry -JobFolder $run.JobFolder -Entry $entry
+    } else {
+        $run.StartFailures++
+        if ($run.StartFailures -ge 2) {
+            $errorFile = Join-Path $run.JobFolder 'error.txt'
+            $detail = if (Test-Path -LiteralPath $errorFile) { (Get-Content -LiteralPath $errorFile -Raw -Encoding UTF8).Trim() } else { "Code 0x{0:X8}" -f $exitCode }
+            throw "Der Hilfsprozess für die Berichte startet nicht ($detail)."
+        }
+    }
+    Start-ADFullReportWorker
+}
+
+# Beendet den Lauf (fertig, abgebrochen oder Fehler), schreibt die Übersicht und gibt die Oberfläche frei
+function Complete-ADFullReport {
+    param([switch]$Quiet, [string]$ErrorMessage)
+    $run = $script:FullReportRun
+    if ($null -eq $run) { return }
+    $run.Timer.Stop()
+    Stop-ADFullReportWorker
+    $script:FullReportRun = $null
+
+    $aborted = $run.Overview.Count -lt $run.Items.Count
+    for ($number = $run.Overview.Count + 1; $number -le $run.Items.Count; $number++) {
+        $run.Overview.Add((New-ADFullReportEntry -Number $number -Item $run.Items[$number - 1] -Status 'Abgebrochen'))
+    }
+    $overview = $run.Overview.ToArray()
+    try {
+        if ($run.Formats -contains 'CSV') { Export-ADReportCsv -Rows $overview -Path (Join-Path $run.Folder (Get-ExportFileName -Area '00_Uebersicht' -Extension 'csv')) }
+        if ($run.Formats -contains 'HTML') { Export-ADReportHtml -Rows $overview -Path (Join-Path $run.Folder (Get-ExportFileName -Area '00_Uebersicht' -Extension 'html')) -Area "Gesamtbericht (Übersicht, $($run.Scope))" -LinkFiles }
+    } catch {
+        $ErrorMessage = "$ErrorMessage Die Übersicht konnte nicht gespeichert werden: $($_.Exception.Message)".Trim()
+    }
+    Remove-Item -LiteralPath $run.JobFolder -Recurse -Force -ErrorAction SilentlyContinue
+
+    foreach ($control in $run.LockedControls) { $control.IsEnabled = $true }
+    $Global:ButtonFullReport.Content = 'Gesamtbericht'
+    if ($Quiet) { return }
+
+    Update-ADReportResults -Results $overview
+    $script:ExportArea = 'Gesamtbericht'
+    $script:ExportAreaSource = $Global:DataGridResults.ItemsSource
+    $counts = @{}
+    foreach ($group in ($overview | Group-Object Status)) { $counts[$group.Name] = $group.Count }
+    $summary = "Gesamtbericht $(if ($aborted) { 'abgebrochen' } else { 'abgeschlossen' }): $([int]$counts['OK']) mit Daten, $([int]$counts['Keine Daten']) ohne Daten, $([int]$counts['Fehler']) mit Fehlern"
+    if ($counts['Zeitüberschreitung']) { $summary += ", $($counts['Zeitüberschreitung']) mit Zeitüberschreitung" }
+    if ($counts['Abgebrochen']) { $summary += ", $($counts['Abgebrochen']) nicht ausgeführt" }
+    $summary += " ($($run.Scope))"
+    $Global:TextBlockStatus.Text = "$summary. Ordner: $($run.Folder)"
+    $icon = if ($ErrorMessage) { 'Error' } else { 'Information' }
+    [System.Windows.Forms.MessageBox]::Show("$(if ($ErrorMessage) { "$ErrorMessage`n`n" })$summary.`n`nOrdner:`n$($run.Folder)", "Gesamtbericht", "OK", $icon) | Out-Null
+}
+
+# Nachfrage, damit ein versehentlicher Klick den Lauf nicht beendet
+function Confirm-ADFullReportCancel {
+    $answer = [System.Windows.Forms.MessageBox]::Show("Der Gesamtbericht läuft noch. Wirklich abbrechen?`n`nBereits gespeicherte Berichte bleiben erhalten.", "Gesamtbericht", "YesNo", "Question", "Button2")
+    return "$answer" -eq 'Yes'
+}
+
+# Button "Gesamtbericht": Ordner und Auswahl abfragen, dann den Hilfsprozess starten. Während des Laufs bricht der Button ab.
 function Start-ADFullReport {
-    if ($script:FullReportRunning) {
-        $script:FullReportCancel = $true
-        $Global:ButtonFullReport.Content = 'Wird abgebrochen...'
+    if ($null -ne $script:FullReportRun) {
+        if (Confirm-ADFullReportCancel) { Complete-ADFullReport }
         return
     }
 
@@ -16815,50 +17007,38 @@ function Start-ADFullReport {
     $selection = Show-FullReportDialog -Items $allItems -Folder $target
     if ($null -eq $selection) { return }
     $items = @($selection.Items)
-    $formats = @($selection.Formats)
-    $scope = if ($items.Count -lt $allItems.Count) { "$($items.Count) von $($allItems.Count) Bereichen" } else { 'alle Bereiche' }
 
-    $lockedControls = @($Global:ReportSidebar, $Global:ButtonQueryAD, $Global:ButtonExportCSV, $Global:ButtonExportHTML, $Global:ButtonRefresh, $Global:ButtonCopy, $Global:MainTabControl) | Where-Object { $null -ne $_ }
-    $script:FullReportCancel = $false
-    $script:FullReportRunning = $true
     try {
         New-Item -Path $target -ItemType Directory -ErrorAction Stop | Out-Null
-        foreach ($control in $lockedControls) { $control.IsEnabled = $false }
+        $jobFolder = Join-Path ([System.IO.Path]::GetTempPath()) "ADAudit_$([guid]::NewGuid().ToString('N'))"
+        New-Item -Path $jobFolder -ItemType Directory -ErrorAction Stop | Out-Null
+        @{
+            ParentId = $PID
+            Folder   = $target
+            Formats  = @($selection.Formats)
+            Items    = @($items | ForEach-Object { @{ Name = $_.Button.Name; Category = $_.Category; Area = $_.Area } })
+        } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $jobFolder 'job.json') -Encoding UTF8 -ErrorAction Stop
 
-        $overview = @(Invoke-ADFullReport -Items $items -Folder $target -Formats $formats -Scope $scope -BeforeReport {
-            param($Number, $Total, $Item)
-            if (-not $script:FullReportCancel) {
-                $Global:ButtonFullReport.Content = "Abbrechen ($Number/$Total)"
-                $Global:TextBlockStatus.Text = "Gesamtbericht $Number von ${Total}: $($Item.Area)"
-                # Oberfläche zeichnen und Klick auf "Abbrechen" verarbeiten
-                $Global:Window.Dispatcher.Invoke([action]{}, [System.Windows.Threading.DispatcherPriority]::Background)
-            }
-        } -RunReport {
-            param($Item)
-            $Global:DataGridResults.ItemsSource = $null
-            $Item.Button.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
-            $Global:DataGridResults.ItemsSource
+        $timer = New-Object System.Windows.Threading.DispatcherTimer
+        $timer.Interval = [TimeSpan]::FromMilliseconds(500)
+        $timer.Add_Tick({
+            try { Update-ADFullReportRun } catch { Complete-ADFullReport -ErrorMessage $_.Exception.Message }
         })
-
-        # Übersicht anzeigen
-        Update-ADReportResults -Results $overview
-        $script:ExportArea = 'Gesamtbericht'
-        $script:ExportAreaSource = $Global:DataGridResults.ItemsSource
-        $counts = @{}
-        foreach ($group in ($overview | Group-Object Status)) { $counts[$group.Name] = $group.Count }
-        $summary = "Gesamtbericht $(if ($script:FullReportCancel) { 'abgebrochen' } else { 'abgeschlossen' }): $([int]$counts['OK']) mit Daten, $([int]$counts['Keine Daten']) ohne Daten, $([int]$counts['Fehler']) mit Fehlern"
-        if ($counts['Abgebrochen']) { $summary += ", $($counts['Abgebrochen']) nicht ausgeführt" }
-        $summary += " ($scope)"
-        $Global:TextBlockStatus.Text = "$summary. Ordner: $target"
-        [System.Windows.Forms.MessageBox]::Show("$summary.`n`nOrdner:`n$target", "Gesamtbericht", "OK", "Information") | Out-Null
+        $script:FullReportRun = @{
+            Items = $items; Folder = $target; Formats = @($selection.Formats); TimeoutMinutes = $selection.TimeoutMinutes; JobFolder = $jobFolder
+            Scope = if ($items.Count -lt $allItems.Count) { "$($items.Count) von $($allItems.Count) Bereichen" } else { 'alle Bereiche' }
+            Overview = New-Object System.Collections.Generic.List[object]
+            Process = $null; Since = Get-Date; Started = $false; StartFailures = 0; Timer = $timer
+            LockedControls = @(@($Global:ReportSidebar, $Global:ButtonQueryAD, $Global:ButtonExportCSV, $Global:ButtonExportHTML, $Global:ButtonRefresh, $Global:ButtonCopy, $Global:MainTabControl) | Where-Object { $null -ne $_ })
+        }
+        foreach ($control in $script:FullReportRun.LockedControls) { $control.IsEnabled = $false }
+        Start-ADFullReportWorker
+        Update-ADFullReportRun
+        $timer.Start()
     } catch {
         Write-ADReportLog -Message "Fehler beim Gesamtbericht: $($_.Exception.Message)" -Type Error
+        if ($null -ne $script:FullReportRun) { Complete-ADFullReport -Quiet }
         [System.Windows.Forms.MessageBox]::Show("Der Gesamtbericht konnte nicht erstellt werden: $($_.Exception.Message)", "Gesamtbericht", "OK", "Error") | Out-Null
-    } finally {
-        $script:FullReportRunning = $false
-        $script:FullReportCancel = $false
-        foreach ($control in $lockedControls) { $control.IsEnabled = $true }
-        $Global:ButtonFullReport.Content = 'Gesamtbericht'
     }
 }
 
@@ -18895,13 +19075,18 @@ Function Initialize-ADReportForm {
     # --- Gesamtbericht: alle Bereiche nacheinander exportieren ---
     $ButtonFullReport.add_Click({ Start-ADFullReport })
 
-    # Schließen während des Gesamtberichts bricht erst den Lauf ab
+    # Schließen während des Gesamtberichts beendet auf Nachfrage auch den Hilfsprozess
     $Window.Add_Closing({
         param($s, $e)
-        if ($script:FullReportRunning) {
-            $script:FullReportCancel = $true
-            $e.Cancel = $true
-        }
+        if ($null -eq $script:FullReportRun) { return }
+        if (Confirm-ADFullReportCancel) { Complete-ADFullReport -Quiet } else { $e.Cancel = $true }
+    })
+
+    # Ein unerwarteter Fehler in einem Ereignis soll nicht das ganze Tool beenden
+    $Window.Dispatcher.Add_UnhandledException({
+        param($s, $e)
+        $e.Handled = $true
+        Write-ADReportLog -Message "Unerwarteter Fehler: $($e.Exception.Message)" -Type Error
     })
 
     # --- Event Handler für Attribute Selection Buttons ---
@@ -20865,7 +21050,39 @@ Function Initialize-ADReportForm {
         Update-ExportArea -Button $e.OriginalSource
     })
 
-    [VOID]$Window.ShowDialog()
+    if ($FullReportJob) {
+        Invoke-ADFullReportWorker -JobFolder $FullReportJob
+        return
+    }
+
+    $consoleMode = Disable-ConsoleQuickEdit
+    try {
+        [VOID]$Window.ShowDialog()
+    } finally {
+        if ($null -ne $consoleMode) { [void][PhinIT.ConsoleMode]::SetConsoleMode([PhinIT.ConsoleMode]::GetStdHandle(-10), $consoleMode) }
+    }
+}
+
+# Schaltet die Markierung per Maus (QuickEdit) im Konsolenfenster ab: Ein Klick dort hält sonst jede Ausgabe
+# und damit das ganze Tool an, bis jemand Enter drückt. Gibt den bisherigen Modus zurück, ohne Konsole nichts.
+function Disable-ConsoleQuickEdit {
+    try {
+        if (-not ('PhinIT.ConsoleMode' -as [type])) {
+            Add-Type -Namespace PhinIT -Name ConsoleMode -ErrorAction Stop -MemberDefinition @'
+[DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr GetStdHandle(int nStdHandle);
+[DllImport("kernel32.dll", SetLastError = true)] public static extern bool GetConsoleMode(IntPtr hConsoleHandle, out uint lpMode);
+[DllImport("kernel32.dll", SetLastError = true)] public static extern bool SetConsoleMode(IntPtr hConsoleHandle, uint dwMode);
+'@
+        }
+        $handle = [PhinIT.ConsoleMode]::GetStdHandle(-10)
+        $mode = [uint32]0
+        if (-not [PhinIT.ConsoleMode]::GetConsoleMode($handle, [ref]$mode)) { return }
+        # 0x40 = QuickEdit, 0x80 = erweiterte Schalter anwenden
+        [void][PhinIT.ConsoleMode]::SetConsoleMode($handle, [uint32](($mode -band (-bnot 0x40)) -bor 0x80))
+        return $mode
+    } catch {
+        Write-DebugLog "QuickEdit konnte nicht abgeschaltet werden: $($_.Exception.Message)" "Console"
+    }
 }
 
 # Initialisiert die Visualisierungs-Tabs (Topologie, HeatMap, Report Builder).

@@ -3,6 +3,24 @@
 Alle nennenswerten Änderungen an `ActiveDirectory_Audit.ps1` werden in dieser Datei dokumentiert.
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [0.7.5] – 30.12.2026
+
+Pull Request: [#10](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/10) – Stabiler Gesamtbericht.
+
+### Hinzugefügt
+- **Gesamtbericht:** Zeitlimit je Bericht (10, 30 oder 60 Minuten oder ohne; Vorgabe 30). Danach wird der Bericht beendet, in der Übersicht als „Zeitüberschreitung“ vermerkt und der nächste gestartet.
+- **Gesamtbericht:** Das PowerShell-Fenster nennt jeden Bericht mit Nummer, Status und Dauer.
+
+### Geändert
+- **Gesamtbericht:** Die Berichte laufen in einem eigenen, unsichtbaren PowerShell-Prozess. Das Fenster bleibt bedienbar und zeigt den laufenden Bericht samt Dauer; Abbrechen wirkt sofort und fragt vorher nach.
+
+### Behoben
+- **Gesamtbericht:** Stürzt ein Bericht ab, bleibt das Tool offen. Der Bericht steht als Fehler in der Übersicht, der Lauf geht mit dem nächsten weiter.
+- **PowerShell-Fenster:** Ein Klick in das Fenster hielt das Tool an, bis Enter gedrückt wurde. Die Markierung per Maus (QuickEdit) ist jetzt abgeschaltet, solange das Tool läuft.
+- **Bedienoberfläche:** Ein unerwarteter Fehler in einer Schaltfläche beendet nicht mehr das ganze Tool.
+- **Nested Groups:** sehr lange Laufzeit bei stark verschachtelten oder zirkulären Gruppen; die Baumdarstellung ist auf 200 Einträge je Gruppe begrenzt.
+- **Privilege Escalation Paths:** keine Warnungen zu „SamAccountName“ mehr bei verwaisten SIDs.
+
 ## [0.7.4] – 30.12.2026
 
 Pull Request: [#9](https://github.com/PS-PhinIT/PhinIT.PowerShell_Audit-Reporting/pull/9) – Bereiche im Gesamtbericht auswählen.

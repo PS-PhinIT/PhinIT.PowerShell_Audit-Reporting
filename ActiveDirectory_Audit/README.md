@@ -1,6 +1,6 @@
 # ActiveDirectory_Audit
 
-![Version](https://img.shields.io/badge/Version-0.7.4-blue?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-0.7.5-blue?style=for-the-badge)
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1-blue?style=for-the-badge&logo=powershell)
 
 > Skript / Script: [`ActiveDirectory_Audit.ps1`](ActiveDirectory_Audit.ps1) · Änderungen / Changes: [CHANGELOG.md](CHANGELOG.md) · Security-Wiki: [WIKISITE.md](WIKISITE.md) · Lizenz / License: [LICENSE](../LICENSE)
@@ -44,7 +44,7 @@
 
 ## 🆕 Latest Version
 
-**Current Version**: v0.7.4 (`ActiveDirectory_Audit.ps1`) – 30.12.2026
+**Current Version**: v0.7.5 (`ActiveDirectory_Audit.ps1`) – 30.12.2026
 
 > ActiveDirectory_Audit is the **design template** for all PhinIT tools: dark header with counters and Help/About, sidebar with expandable sections, white result card, dark footer with version, status indicator and © PhinIT link.
 
@@ -137,6 +137,10 @@ All former placeholder buttons now run real reports (event log queries are limit
 ## 📈 Version History
 
 > Detailed changes: [CHANGELOG.md](CHANGELOG.md)
+
+### v0.7.5
+- Full report runs in its own process: a hanging or crashing report no longer stops the run or closes the tool; time limit per report
+- Clicking into the PowerShell window no longer pauses the tool
 
 ### v0.7.4
 - Full report: select or deselect reports by category or individually
@@ -256,7 +260,7 @@ The tool supports multi-select for:
 2. Choose the target folder, then select the reports (whole categories or individual reports) and CSV, HTML or both
 3. The selected reports run one after the other. Each one is saved as its own file in a new subfolder `Gesamtbericht_<timestamp>`; `00_Uebersicht_*` lists status, row count and errors
 
-Reports without data create no file. The button cancels the run between two reports. GPO Backup Status runs without a backup folder. Large domains can take a long time. The files contain sensitive directory data; store them in a protected location.
+Reports without data create no file. The reports run in a separate background process, so the window stays usable. The button cancels the run at any time after a confirmation. A report that exceeds the time limit (default 30 minutes) or crashes is noted in the overview, and the run continues with the next one. GPO Backup Status runs without a backup folder. Large domains can take a long time. The files contain sensitive directory data; store them in a protected location.
 
 - **CSV**: For Excel analysis
 - **HTML**: For web viewing and sharing
@@ -306,7 +310,7 @@ Contributions are welcome! Please feel free to submit a Pull Request.
 
 ## 🆕 Neueste Version
 
-**Aktuelle Version**: v0.7.4 (`ActiveDirectory_Audit.ps1`) – 30.12.2026
+**Aktuelle Version**: v0.7.5 (`ActiveDirectory_Audit.ps1`) – 30.12.2026
 
 > ActiveDirectory_Audit ist die **Design-Vorlage** für alle PhinIT-Tools: dunkle Kopfzeile mit Zählern und Help/About, Sidebar mit aufklappbaren Bereichen, weiße Ergebnis-Karte, dunkle Fußzeile mit Version, Statusanzeige und © PhinIT-Link.
 
@@ -400,6 +404,10 @@ Alle bisherigen Platzhalter-Buttons liefern jetzt echte Reports (Eventlog-Abfrag
 ## 📈 Versionshistorie
 
 > Detaillierte Änderungen: [CHANGELOG.md](CHANGELOG.md)
+
+### v0.7.5
+- Gesamtbericht läuft in einem eigenen Prozess: hängende oder abstürzende Berichte stoppen weder den Lauf noch das Tool; Zeitlimit je Bericht
+- Ein Klick ins PowerShell-Fenster hält das Tool nicht mehr an
 
 ### v0.7.4
 - Gesamtbericht: Berichte nach Kategorie oder einzeln an- und abwählen
@@ -519,7 +527,7 @@ Das Tool unterstützt Mehrfachauswahl für:
 2. Zielordner wählen, danach die Berichte (ganze Kategorien oder einzeln) sowie CSV, HTML oder beides
 3. Die ausgewählten Bereiche laufen nacheinander. Jeder wird als eigene Datei im neuen Unterordner `Gesamtbericht_<Zeitstempel>` gespeichert; `00_Uebersicht_*` zeigt Status, Anzahl und Fehler
 
-Bereiche ohne Daten erzeugen keine Datei. Der Button bricht den Lauf zwischen zwei Bereichen ab. „GPO Backup Status“ läuft ohne Backup-Ordner. In großen Domänen kann der Lauf lange dauern. Die Dateien enthalten sensible Verzeichnisdaten und gehören an einen geschützten Ort.
+Bereiche ohne Daten erzeugen keine Datei. Die Berichte laufen in einem eigenen Hintergrundprozess, das Fenster bleibt bedienbar. Der Button bricht den Lauf nach einer Rückfrage jederzeit ab. Überschreitet ein Bericht das Zeitlimit (Vorgabe 30 Minuten) oder stürzt er ab, steht das in der Übersicht und der nächste startet. „GPO Backup Status“ läuft ohne Backup-Ordner. In großen Domänen kann der Lauf lange dauern. Die Dateien enthalten sensible Verzeichnisdaten und gehören an einen geschützten Ort.
 
 - **CSV**: Für Excel-Analyse
 - **HTML**: Für Webanzeige und Freigabe
